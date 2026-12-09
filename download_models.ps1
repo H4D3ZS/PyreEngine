@@ -2,7 +2,7 @@
 # Downloads 16 GB VRAM-optimized Qwen4-35B-A3B GGUFs + DFlash2 drafter into .\models\
 
 param(
-    [ValidateSet("dflash", "atomic-iq2xs", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "menu")]
+    [ValidateSet("dflash", "atomic-iq2xs", "heretic-v2-gsq-iq2s", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "menu")]
     [string]$Preset = "menu"
 )
 
@@ -12,19 +12,21 @@ New-Item -ItemType Directory -Force -Path $ModelRoot | Out-Null
 if ($Preset -eq "menu") {
     Write-Host ""
     Write-Host "=== PyreEngine Model Downloader (16 GB AMD RX 9060 XT / RDNA 4) ===" -ForegroundColor Cyan
-    Write-Host "  [0] DFlash2 Drafter Only (Q4_K_M, 229 MB)                    -> Pair with any Qwen4-35B-A3B GGUF"
-    Write-Host "  [1] AtomicChat Uncensored AD-IQ2_XS  (12.7 GB + 11.5 GB PLE) -> 100% VRAM fit, ~110-150+ tok/s"
-    Write-Host "  [2] Abiray Uncensored GSQ-RCO IQ2_S  (13.8 GB + 11.5 GB PLE) -> 100% VRAM fit, better code + MTP"
-    Write-Host "  [3] ISTA-DASLab GSQ-RCO IQ3_XXS      (15.5 GB + 11.5 GB PLE) -> 99.1-100% BF16 code quality"
-    Write-Host "  [4] AtomicChat Uncensored AD-IQ3_S   (19.6 GB + 11.5 GB PLE) -> Near-Q4 quality + VRAM MoE cache"
+    Write-Host "  [0] DFlash2 Drafter Only (Q8_0, 411 MB + Q4_K_M, 229 MB)      -> Pair with any Qwen4-35B-A3B GGUF"
+    Write-Host "  [1] AtomicChat Uncensored AD-IQ2_XS   (12.7 GB + 11.5 GB PLE) -> 100% VRAM fit, ~130-143 tok/s"
+    Write-Host "  [2] Heretic v2 GSQ-RCO IQ2_S (p-e-w)  (12.5 GB + 20.3 GB PLE) -> 100% VRAM fit, Heretic v2 + Q8 PLE"
+    Write-Host "  [3] Abiray Uncensored GSQ-RCO IQ2_S   (13.8 GB + 11.5 GB PLE) -> 100% VRAM fit, better code + MTP"
+    Write-Host "  [4] ISTA-DASLab GSQ-RCO IQ3_XXS       (15.5 GB + 11.5 GB PLE) -> 99.1-100% BF16 code quality"
+    Write-Host "  [5] AtomicChat Uncensored AD-IQ3_S    (19.6 GB + 11.5 GB PLE) -> Near-Q4 quality + VRAM MoE cache"
     Write-Host ""
-    $choice = Read-Host "Choose 0-4"
+    $choice = Read-Host "Choose 0-5"
     switch ($choice) {
         "0" { $Preset = "dflash" }
         "1" { $Preset = "atomic-iq2xs" }
-        "2" { $Preset = "abiray-gsq-iq2s" }
-        "3" { $Preset = "ista-gsq-iq3xxs" }
-        "4" { $Preset = "atomic-iq3s" }
+        "2" { $Preset = "heretic-v2-gsq-iq2s" }
+        "3" { $Preset = "abiray-gsq-iq2s" }
+        "4" { $Preset = "ista-gsq-iq3xxs" }
+        "5" { $Preset = "atomic-iq3s" }
         default { Write-Host "Cancelled."; exit 0 }
     }
 }
@@ -34,7 +36,17 @@ $Jobs = switch ($Preset) {
         @{
             Dir = $ModelRoot
             Files = @(
+                @{ Url = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"; Name = "dflash-Qwen4-35B-A3B-Q8_0.gguf" },
                 @{ Url = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf"; Name = "dflash-Qwen4-35B-A3B-Q4_K_M.gguf" }
+            )
+        }
+    }
+    "heretic-v2-gsq-iq2s" {
+        @{
+            Dir = Join-Path $ModelRoot "Heretic-v2-Qwen4-35B-A3B-GSQ-RCO-IQ2_S"
+            Files = @(
+                @{ Url = "https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF/resolve/main/Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00001-of-00002.gguf"; Name = "Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00001-of-00002.gguf" },
+                @{ Url = "https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF/resolve/main/Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00002-of-00002.gguf"; Name = "Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00002-of-00002.gguf" }
             )
         }
     }

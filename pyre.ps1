@@ -48,6 +48,7 @@ if ([string]::IsNullOrWhiteSpace($ServerBin) -or !(Test-Path $ServerBin)) {
 if ([string]::IsNullOrWhiteSpace($Model)) {
     $localPreferred = @(
         (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf"),
+        (Join-Path $ModelsDir "Heretic-v2-Qwen4-35B-A3B-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
         (Join-Path $ModelsDir "Abiray-Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
         (Join-Path $ModelsDir "ISTA-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS\Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"),
         (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ3_S\Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf")

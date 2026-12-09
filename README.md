@@ -68,8 +68,9 @@ Run the resumable downloader to grab a quant whose Shard 1 fits **100% inside 16
 .\download_models.ps1
 ```
 - **`[1]` AtomicChat Uncensored `AD-IQ2_XS`** (`12.7 GB` Shard 1 + `11.5 GB` PLE) → 100% VRAM fit
-- **`[2]` Abiray Uncensored `GSQ-RCO IQ2_S`** (`13.8 GB` Shard 1 + `11.5 GB` PLE) → 100% VRAM fit + strong coding + embedded MTP
-- **`[3]` ISTA-DASLab `GSQ-RCO IQ3_XXS`** (`15.5 GB` Shard 1 + `11.5 GB` PLE) → 99.1%–100.2% of BF16 coding quality
+- **`[2]` Heretic v2 `GSQ-RCO IQ2_S`** (`12.5 GB` Shard 1 + `20.3 GB` Q8 PLE) → 100% VRAM fit, Heretic v2 + GSQ-RCO
+- **`[3]` Abiray Uncensored `GSQ-RCO IQ2_S`** (`13.8 GB` Shard 1 + `11.5 GB` PLE) → 100% VRAM fit + strong coding + embedded MTP
+- **`[4]` ISTA-DASLab `GSQ-RCO IQ3_XXS`** (`15.5 GB` Shard 1 + `11.5 GB` PLE) → 99.1%–100.2% of BF16 coding quality
 
 ### 3. Optional: Native AMD HIP Alternative (`Strata`)
 If you also want to try **Niko1221/Strata** (which ships a native Windows `rx9070` / `gfx1200` ROCm 10.2 HIP package):
@@ -107,7 +108,8 @@ PyreEngine stands entirely on the shoulders of the open-source local AI communit
 - **[jesdga95 / Basalt](https://github.com/jesdga95/basalt)** — For inspiring the community around ultra-fast MoE expert streaming and local high-throughput inference.
 - **[AtomicBot-ai / Atomic Chat](https://github.com/AtomicBot-ai/Atomic-Chat)** & **[AtomicChat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF)** — For open-sourcing Atomic Chat, TurboQuant, and split-PLE uncensored Qwen4-35B-A3B GGUFs (`AD-IQ2_XS` / `AD-IQ3_S`).
 - **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF)** — For **GSQ-RCO** non-uniform per-tensor quantization preserving near-BF16 coding accuracy at 2.75–3.25 bpw.
-- **[OBLITERATUS](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED)** & **[Abiray](https://huggingface.co/Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF)** — For community uncensored/abliterated Qwen4-35B-A3B builds.
+- **[Heretic (`p-e-w/heretic`)](https://github.com/p-e-w/heretic)** — In tribute to **Philipp Emanuel Weidmann (`p-e-w`)**, founder of Heretic, whose open-source Pareto-optimized abliteration toolkit (and community maintainers carrying it forward, alongside **[OS-Software Heretic v2 GGUFs](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF)**) transformed open-weight research and security workflows.
+- **[OBLITERATUS / elder-plinius](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED)** & **[Abiray](https://huggingface.co/Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF)** — For Pliny's zero-LoRA obliterated `Qwen4-35B-A3B` base and community uncensored/abliterated builds.
 
 ---
 
