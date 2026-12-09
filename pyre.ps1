@@ -8,6 +8,7 @@ param(
     [string]$Model = "",
     [string]$ServerBin = "",
     [string]$DraftModel = "",
+    [string]$Lora = "",            # Optional GGUF LoRA adapter (e.g. from Unsloth QLoRA training)
     [int]$Port = 8080,
     [int]$Ctx = 32768,
     [int]$VramReserveMiB = 0,      # 0 = Auto-detect Windows WDDM VRAM used by desktop/browser/games + 768 MiB cushion (min 1280)
@@ -161,6 +162,14 @@ if (Test-Path (Join-Path $WebUiDir "index.html")) {
     $argsList += @("--path", $WebUiDir)
 }
 
+if (![string]::IsNullOrWhiteSpace($Lora)) {
+    if (!(Test-Path $Lora)) {
+        Write-Host "ERROR: LoRA adapter not found: $Lora" -ForegroundColor Red
+        exit 1
+    }
+    $argsList += @("--lora", $Lora)
+}
+
 Write-Host ""
 Write-Host "  ____                  _____             _             " -ForegroundColor Red
 Write-Host " |  _ \ _   _ _ __ ___ | ____|_ __   __ _(_)_ __   ___  " -ForegroundColor Red
@@ -190,6 +199,9 @@ if ($UseMTP) {
 }
 
 Write-Host "  Model   : $(Split-Path $Model -Leaf)" -ForegroundColor White
+if (![string]::IsNullOrWhiteSpace($Lora)) {
+    Write-Host "  LoRA    : $(Split-Path $Lora -Leaf)" -ForegroundColor Magenta
+}
 Write-Host "  Config  : KV=$kvType | Ctx=$Ctx | uBatch=$Ubatch | WDDM Margin=${VramReserveMiB} MiB" -ForegroundColor White
 if ($otherVramMiB -gt 1400) {
     Write-Host "  Notice  : Other apps using $([math]::Round($otherVramMiB)) MiB VRAM (top: $topConsumer) -> auto-adjusted WDDM margin." -ForegroundColor Yellow

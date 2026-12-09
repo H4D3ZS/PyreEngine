@@ -1,4 +1,5 @@
-# Private local backups, databases, logs, and secrets
+# Private nested training repo & local backups/databases/logs/secrets
+qwen4-neon/
 backups/
 bench_logs/
 *.bak
