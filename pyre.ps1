@@ -16,6 +16,7 @@ param(
 
 $Root = $PSScriptRoot
 $ModelsDir = Join-Path $Root "models"
+$WebUiDir  = Join-Path $Root "webui"
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 
 # 1. Locate ROCm llama-server.exe (Unsloth Studio prebuilt or PATH)
@@ -102,6 +103,10 @@ $argsList = @(
     "--ubatch-size", "$Ubatch",
     "--jinja"
 )
+
+if (Test-Path (Join-Path $WebUiDir "index.html")) {
+    $argsList += @("--path", $WebUiDir)
+}
 
 Write-Host ""
 Write-Host "  ____                  _____             _             " -ForegroundColor Red

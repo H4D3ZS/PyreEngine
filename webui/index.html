@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PyreEngine — Local AI</title>
+<style>
+  :root {
+    --bg: #0c0d10;
+    --panel: #14161c;
+    --panel-2: #1b1e26;
+    --border: #272b36;
+    --text: #eceef4;
+    --muted: #8b93a7;
+    --accent: #ff5a26;
+    --accent-2: #ff944d;
+    --accent-soft: rgba(255, 90, 38, 0.14);
+    --ok: #2bd576;
+    --warn: #f5b841;
+    --err: #ff4f5e;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.2px; }
+  .flame {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; font-size: 15px; color: #0c0d10; font-weight: 900;
+    box-shadow: 0 0 18px rgba(255, 90, 38, 0.35);
+  }
+  .brand small { color: var(--muted); font-weight: 500; font-size: 12px; display: block; line-height: 1.1; }
+  .status-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px;
+    padding: 5px 10px; border-radius: 999px; background: var(--panel-2);
+    border: 1px solid var(--border); color: var(--muted); font-family: var(--mono);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.err { background: var(--err); }
+  .btn {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 11px; font-size: 12px; cursor: pointer; font-weight: 600;
+    transition: border-color .15s, background .15s;
+  }
+  .btn:hover { border-color: var(--accent); background: #222631; }
+  .btn.primary {
+    background: linear-gradient(135deg, var(--accent), #e04314); border-color: transparent; color: #fff;
+  }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger { border-color: rgba(255, 79, 94, 0.5); color: var(--err); }
+
+  .settings {
+    display: none; padding: 12px 18px; background: #101217; border-bottom: 1px solid var(--border);
+    gap: 14px; flex-wrap: wrap; align-items: flex-end; flex-shrink: 0;
+  }
+  .settings.open { display: flex; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .field input, .field textarea {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 9px; font-size: 13px; font-family: var(--mono);
+  }
+  .field input:focus, .field textarea:focus { outline: none; border-color: var(--accent); }
+
+  #chat {
+    flex: 1; overflow-y: auto; padding: 22px 18px 28px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .empty {
+    margin: auto; text-align: center; max-width: 540px; color: var(--muted);
+  }
+  .empty h2 { color: var(--text); margin: 0 0 8px; font-size: 22px; }
+  .empty p { margin: 0; line-height: 1.5; font-size: 14px; }
+
+  .msg { max-width: 900px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+  .msg.user { align-items: flex-end; }
+  .msg.assistant { align-items: flex-start; }
+  .bubble {
+    padding: 12px 15px; border-radius: 12px; line-height: 1.58; font-size: 14.5px;
+    max-width: 100%; word-wrap: break-word; overflow-x: auto;
+  }
+  .msg.user .bubble {
+    background: var(--accent-soft); border: 1px solid rgba(255, 90, 38, 0.35);
+    max-width: 82%; white-space: pre-wrap;
+  }
+  .msg.assistant .bubble {
+    background: var(--panel); border: 1px solid var(--border); width: 100%;
+  }
+
+  details.think {
+    background: #101218; border: 1px solid var(--border); border-radius: 9px;
+    margin-bottom: 10px; font-size: 13px; color: var(--muted);
+  }
+  details.think summary {
+    cursor: pointer; padding: 7px 11px; user-select: none; font-weight: 600; color: var(--accent-2);
+  }
+  details.think pre {
+    margin: 0; padding: 0 12px 10px; white-space: pre-wrap; font-family: var(--mono);
+    font-size: 12px; color: #9aa3b8; max-height: 280px; overflow-y: auto;
+  }
+
+  .md p { margin: 0 0 10px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md ul, .md ol { margin: 6px 0 10px 20px; padding: 0; }
+  .md code {
+    font-family: var(--mono); font-size: 13px; background: #1e222d;
+    padding: 1px 5px; border-radius: 5px; color: #ffd0b5;
+  }
+  .code-wrap {
+    position: relative; margin: 10px 0; border-radius: 9px; overflow: hidden;
+    border: 1px solid var(--border); background: #0b0c10;
+  }
+  .code-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 5px 10px; background: #171a22; border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .copy-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+    border-radius: 5px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent-2); }
+  .code-wrap pre {
+    margin: 0; padding: 12px; overflow-x: auto; font-family: var(--mono);
+    font-size: 13px; line-height: 1.48; color: #e5e9f5;
+  }
+  .code-wrap pre code { background: none; padding: 0; color: inherit; }
+
+  .meta {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding: 0 4px;
+  }
+  .meta .speed { color: var(--ok); font-weight: 700; }
+
+  footer {
+    padding: 12px 18px 16px; background: var(--panel); border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .composer {
+    max-width: 900px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 8px 10px;
+  }
+  .composer:focus-within { border-color: var(--accent); }
+  #input {
+    flex: 1; background: transparent; border: none; color: var(--text); font-family: var(--sans);
+    font-size: 14.5px; resize: none; max-height: 180px; min-height: 24px; line-height: 1.45;
+    padding: 4px 2px;
+  }
+  #input:focus { outline: none; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="flame">P</div>
+      <div>
+        PyreEngine
+        <small>AMD RDNA 4 ROCm + MoE Cache + DFlash2</small>
+      </div>
+    </div>
+    <div class="status-bar">
+      <div class="pill"><span id="dot" class="dot"></span><span id="statusText">Connecting...</span></div>
+      <button class="btn" id="toggleSettings">Settings</button>
+      <button class="btn" id="clearBtn">New Chat</button>
+    </div>
+  </header>
+
+  <div class="settings" id="settingsPanel">
+    <div class="field">
+      <label>Temperature</label>
+      <input id="temp" type="number" step="0.05" min="0" max="2" value="0.6" style="width:82px" />
+    </div>
+    <div class="field">
+      <label>Top-P</label>
+      <input id="topP" type="number" step="0.05" min="0" max="1" value="0.95" style="width:82px" />
+    </div>
+    <div class="field">
+      <label>Max Tokens</label>
+      <input id="maxTokens" type="number" step="256" min="64" max="32768" value="4096" style="width:96px" />
+    </div>
+    <div class="field" style="flex:1; min-width:260px;">
+      <label>System Prompt</label>
+      <input id="sysPrompt" type="text" value="You are PyreEngine, a fast, precise local coding and reasoning assistant." />
+    </div>
+  </div>
+
+  <main id="chat">
+    <div class="empty" id="emptyState">
+      <h2>PyreEngine Ready</h2>
+      <p>Local OpenAI-compatible server running on <code>http://127.0.0.1:8080/v1</code>.<br/>
+      Type a prompt below (Enter to send, Shift+Enter for newline).</p>
+    </div>
+  </main>
+
+  <footer>
+    <div class="composer">
+      <textarea id="input" rows="1" placeholder="Ask PyreEngine anything..."></textarea>
+      <button class="btn danger" id="stopBtn" style="display:none">Stop</button>
+      <button class="btn primary" id="sendBtn">Send</button>
+    </div>
+  </footer>
+
+<script>
+const chatEl = document.getElementById('chat');
+const inputEl = document.getElementById('input');
+const sendBtn = document.getElementById('sendBtn');
+const stopBtn = document.getElementById('stopBtn');
+const clearBtn = document.getElementById('clearBtn');
+const dotEl = document.getElementById('dot');
+const statusText = document.getElementById('statusText');
+const settingsPanel = document.getElementById('settingsPanel');
+document.getElementById('toggleSettings').onclick = () => settingsPanel.classList.toggle('open');
+
+let modelId = 'PyreEngine/Qwen4-35B-A3B';
+let messages = [];
+let abortCtrl = null;
+
+async function checkHealth() {
+  try {
+    const r = await fetch('/v1/models');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (data.data && data.data.length) modelId = data.data[0].id;
+    dotEl.className = 'dot ok';
+    statusText.textContent = modelId;
+  } catch (e) {
+    dotEl.className = 'dot err';
+    statusText.textContent = 'Offline / Loading...';
+  }
+}
+checkHealth();
+setInterval(checkHealth, 5000);
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderMarkdown(text) {
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return parts.map(part => {
+    if (part.startsWith('```')) {
+      const m = part.match(/^```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```$/);
+      const lang = (m && m[1]) || 'code';
+      const code = (m && m[2]) || part.slice(3, -3);
+      const id = 'c' + Math.random().toString(36).slice(2, 9);
+      return `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(lang)}</span><button class="copy-btn" onclick="copyCode('${id}', this)">Copy</button></div><pre><code id="${id}">${escapeHtml(code)}</code></pre></div>`;
+    }
+    let html = escapeHtml(part);
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>');
+    return html ? `<p>${html}</p>` : '';
+  }).join('');
+}
+
+window.copyCode = (id, btn) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  navigator.clipboard.writeText(el.textContent).then(() => {
+    btn.textContent = 'Copied';
+    setTimeout(() => btn.textContent = 'Copy', 1200);
+  });
+};
+
+function addMessage(role, content) {
+  const empty = document.getElementById('emptyState');
+  if (empty) empty.remove();
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + role;
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  if (role === 'user') {
+    bubble.textContent = content;
+  } else {
+    bubble.innerHTML = '<div class="think-slot"></div><div class="md"></div>';
+  }
+  wrap.appendChild(bubble);
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  wrap.appendChild(meta);
+  chatEl.appendChild(wrap);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return { wrap, bubble, meta };
+}
+
+clearBtn.onclick = () => {
+  if (abortCtrl) abortCtrl.abort();
+  messages = [];
+  chatEl.innerHTML = `<div class="empty" id="emptyState"><h2>PyreEngine Ready</h2><p>Local OpenAI-compatible server running on <code>${location.origin}/v1</code>.<br/>Type a prompt below (Enter to send, Shift+Enter for newline).</p></div>`;
+};
+
+stopBtn.onclick = () => { if (abortCtrl) abortCtrl.abort(); };
+
+inputEl.addEventListener('input', () => {
+  inputEl.style.height = 'auto';
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 180) + 'px';
+});
+inputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+sendBtn.onclick = sendMessage;
+
+async function sendMessage() {
+  const prompt = inputEl.value.trim();
+  if (!prompt || abortCtrl) return;
+  inputEl.value = '';
+  inputEl.style.height = 'auto';
+
+  messages.push({ role: 'user', content: prompt });
+  addMessage('user', prompt);
+
+  const ui = addMessage('assistant', '');
+  const thinkSlot = ui.bubble.querySelector('.think-slot');
+  const mdEl = ui.bubble.querySelector('.md');
+
+  abortCtrl = new AbortController();
+  sendBtn.style.display = 'none';
+  stopBtn.style.display = 'inline-block';
+
+  const sys = document.getElementById('sysPrompt').value.trim();
+  const payload = {
+    model: modelId,
+    messages: (sys ? [{ role: 'system', content: sys }] : []).concat(messages),
+    temperature: parseFloat(document.getElementById('temp').value) || 0.6,
+    top_p: parseFloat(document.getElementById('topP').value) || 0.95,
+    max_tokens: parseInt(document.getElementById('maxTokens').value, 10) || 4096,
+    stream: true,
+    stream_options: { include_usage: true }
+  };
+
+  let rawContent = '';
+  let reasoning = '';
+  let timings = null;
+  let usage = null;
+  const tStart = performance.now();
+  let tFirst = null;
+  let chunks = 0;
+
+  try {
+    const resp = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: abortCtrl.signal
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status + ': ' + await resp.text());
+
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const body = trimmed.slice(5).trim();
+        if (body === '[DONE]') continue;
+        let obj;
+        try { obj = JSON.parse(body); } catch { continue; }
+        if (obj.timings) timings = obj.timings;
+        if (obj.usage) usage = obj.usage;
+        const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
+        if (!delta) continue;
+        if (delta.reasoning_content) {
+          if (!tFirst) tFirst = performance.now();
+          reasoning += delta.reasoning_content;
+          chunks++;
+        }
+        if (delta.content) {
+          if (!tFirst) tFirst = performance.now();
+          rawContent += delta.content;
+          chunks++;
+        }
+      }
+
+      // Split inline <think>...</think> if model embeds tags inside content
+      let shownThink = reasoning;
+      let shownAnswer = rawContent;
+      const thinkMatch = rawContent.match(/^<think>([\s\S]*?)(?:<\/think>([\s\S]*))?$/);
+      if (thinkMatch) {
+        shownThink = (shownThink ? shownThink + '\n' : '') + thinkMatch[1];
+        shownAnswer = thinkMatch[2] || '';
+      }
+
+      if (shownThink) {
+        let det = thinkSlot.querySelector('details');
+        if (!det) {
+          det = document.createElement('details');
+          det.className = 'think';
+          det.innerHTML = '<summary>Thinking</summary><pre></pre>';
+          thinkSlot.appendChild(det);
+        }
+        det.querySelector('pre').textContent = shownThink;
+      }
+      mdEl.innerHTML = renderMarkdown(shownAnswer);
+      const elapsed = Math.max(0.01, (performance.now() - (tFirst || tStart)) / 1000);
+      ui.meta.innerHTML = `<span class="speed">Streaming... ${(chunks / elapsed).toFixed(1)} tok/s</span>`;
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    const cleanAnswer = rawContent.replace(/^<think>[\s\S]*?<\/think>\s*/, '');
+    messages.push({ role: 'assistant', content: cleanAnswer || rawContent });
+
+    if (timings) {
+      const tg = (timings.predicted_per_second || 0).toFixed(1);
+      const pp = (timings.prompt_per_second || 0).toFixed(1);
+      const nOut = timings.predicted_n || (usage && usage.completion_tokens) || chunks;
+      let draftStr = '';
+      if (timings.draft_n > 0) {
+        const pct = ((timings.draft_n_accepted / timings.draft_n) * 100).toFixed(0);
+        draftStr = ` · DFlash ${pct}% (${timings.draft_n_accepted}/${timings.draft_n})`;
+      }
+      let moeStr = '';
+      if ((timings.moe_cache_hits || 0) + (timings.moe_cache_misses || 0) > 0) {
+        const hits = timings.moe_cache_hits || 0;
+        const tot = hits + (timings.moe_cache_misses || 0);
+        moeStr = ` · MoE Cache ${((hits / tot) * 100).toFixed(0)}%`;
+      }
+      ui.meta.innerHTML = `<span class="speed">${tg} tok/s</span><span>PP ${pp} tok/s · ${nOut} tokens${draftStr}${moeStr}</span>`;
+    } else {
+      const elapsed = Math.max(0.01, (performance.now() - (tFirst || tStart)) / 1000);
+      const nOut = (usage && usage.completion_tokens) || chunks;
+      ui.meta.innerHTML = `<span class="speed">${(nOut / elapsed).toFixed(1)} tok/s</span><span>${nOut} tokens</span>`;
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      ui.meta.textContent = 'Stopped by user.';
+    } else {
+      mdEl.innerHTML = `<p style="color:var(--err)">Error: ${escapeHtml(err.message)}</p>`;
+    }
+  } finally {
+    abortCtrl = null;
+    sendBtn.style.display = 'inline-block';
+    stopBtn.style.display = 'none';
+    inputEl.focus();
+  }
+}
+</script>
+</body>
+</html>
