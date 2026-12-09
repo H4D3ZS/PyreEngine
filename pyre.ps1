@@ -8,7 +8,7 @@ param(
     [string]$DraftModel = "",
     [int]$Port = 8080,
     [int]$Ctx = 32768,
-    [int]$VramReserveMiB = 1280,   # Windows WDDM-safe reserve for 16 GB cards (avoids silent RAM paging)
+    [int]$VramReserveMiB = 0,      # 0 = Auto-detect Windows WDDM VRAM used by desktop/browser/games + 768 MiB cushion (min 1280)
     [int]$Ubatch = 512,
     [switch]$QualityKV,            # Use q8_0 KV cache (88.3 tok/s) instead of q4_0 (96.6 tok/s)
     [switch]$NoDFlash              # Disable DFlash2 speculative decoding (~47 tok/s baseline)
@@ -81,6 +81,35 @@ if ([string]::IsNullOrWhiteSpace($Model) -or !(Test-Path $Model)) {
 # Clear conflicting spec env var in this process
 Remove-Item Env:LLAMA_ARG_SPEC_TYPE -ErrorAction SilentlyContinue
 
+# 4. Dynamic Windows WDDM Auto-Reserve: measure VRAM already held by other apps (games, browser, DWM)
+#    so llama-server never crosses the physical 16 GB boundary and triggers silent WDDM RAM paging.
+$otherVramMiB = 0
+$topConsumer = ""
+if ($VramReserveMiB -le 0) {
+    try {
+        $samples = (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples
+        $topBytes = 0
+        foreach ($s in $samples) {
+            if ($s.CookedValue -lt 5MB) { continue }
+            $m = [regex]::Match($s.InstanceName, 'pid_(\d+)')
+            $pName = ""
+            if ($m.Success) {
+                $p = Get-Process -Id ([int]$m.Groups[1].Value) -ErrorAction SilentlyContinue
+                if ($p) { $pName = $p.ProcessName }
+            }
+            if ($pName -eq "llama-server") { continue }
+            $otherVramMiB += ($s.CookedValue / 1MB)
+            if ($s.CookedValue -gt $topBytes) {
+                $topBytes = $s.CookedValue
+                $topConsumer = if ($pName) { "$pName ($([math]::Round($s.CookedValue/1MB)) MiB)" } else { "" }
+            }
+        }
+    } catch {}
+    $VramReserveMiB = [math]::Max(1280, [int]([math]::Ceiling($otherVramMiB + 768)))
+    # Cap reserve so we always leave room for the model even if counters spike
+    if ($VramReserveMiB -gt 4096) { $VramReserveMiB = 4096 }
+}
+
 $kvType  = if ($QualityKV) { "q8_0" } else { "q4_0" }
 $modelGB = [math]::Round((Get-Item $Model).Length / 1GB, 2)
 
@@ -127,14 +156,17 @@ if ($modelGB -gt 15.0) {
 }
 
 if (!$NoDFlash -and (Test-Path $DraftModel)) {
-    $argsList += @("--model-draft", $DraftModel, "--spec-type", "draft-dflash", "--spec-draft-n-max", "7")
-    Write-Host "  Draft   : DFlash2 enabled ($(Split-Path $DraftModel -Leaf), block=8)" -ForegroundColor Green
+    $argsList += @("--model-draft", $DraftModel, "--spec-type", "draft-dflash", "--spec-draft-n-max", "7", "--spec-draft-sampling", "probabilistic")
+    Write-Host "  Draft   : DFlash2 enabled ($(Split-Path $DraftModel -Leaf), block=8, probabilistic)" -ForegroundColor Green
 } else {
     Write-Host "  Draft   : Disabled" -ForegroundColor DarkGray
 }
 
 Write-Host "  Model   : $(Split-Path $Model -Leaf)" -ForegroundColor White
 Write-Host "  Config  : KV=$kvType | Ctx=$Ctx | uBatch=$Ubatch | WDDM Margin=${VramReserveMiB} MiB" -ForegroundColor White
+if ($otherVramMiB -gt 1400) {
+    Write-Host "  Notice  : Other apps using $([math]::Round($otherVramMiB)) MiB VRAM (top: $topConsumer) -> auto-adjusted WDDM margin." -ForegroundColor Yellow
+}
 Write-Host "  API     : http://127.0.0.1:$Port/v1   (Web UI: http://127.0.0.1:$Port)" -ForegroundColor Green
 Write-Host ""
 

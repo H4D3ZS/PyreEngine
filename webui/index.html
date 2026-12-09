@@ -171,6 +171,7 @@
     </div>
     <div class="status-bar">
       <div class="pill"><span id="dot" class="dot"></span><span id="statusText">Connecting...</span></div>
+      <button class="btn" id="thinkToggle" title="Toggle Qwen4 thinking trace">Think: ON</button>
       <button class="btn" id="toggleSettings">Settings</button>
       <button class="btn" id="clearBtn">New Chat</button>
     </div>
@@ -179,11 +180,11 @@
   <div class="settings" id="settingsPanel">
     <div class="field">
       <label>Temperature</label>
-      <input id="temp" type="number" step="0.05" min="0" max="2" value="0.6" style="width:82px" />
+      <input id="temp" type="number" step="0.05" min="0" max="2" value="0.35" style="width:82px" />
     </div>
     <div class="field">
       <label>Top-P</label>
-      <input id="topP" type="number" step="0.05" min="0" max="1" value="0.95" style="width:82px" />
+      <input id="topP" type="number" step="0.05" min="0" max="1" value="0.9" style="width:82px" />
     </div>
     <div class="field">
       <label>Max Tokens</label>
@@ -220,7 +221,15 @@ const clearBtn = document.getElementById('clearBtn');
 const dotEl = document.getElementById('dot');
 const statusText = document.getElementById('statusText');
 const settingsPanel = document.getElementById('settingsPanel');
+const thinkToggle = document.getElementById('thinkToggle');
 document.getElementById('toggleSettings').onclick = () => settingsPanel.classList.toggle('open');
+
+let enableThinking = true;
+thinkToggle.onclick = () => {
+  enableThinking = !enableThinking;
+  thinkToggle.textContent = enableThinking ? 'Think: ON' : 'Think: OFF (Fast)';
+  thinkToggle.style.borderColor = enableThinking ? '' : 'var(--accent)';
+};
 
 let modelId = 'PyreEngine/Qwen4-35B-A3B';
 let messages = [];
@@ -257,8 +266,11 @@ function renderMarkdown(text) {
       return `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(lang)}</span><button class="copy-btn" onclick="copyCode('${id}', this)">Copy</button></div><pre><code id="${id}">${escapeHtml(code)}</code></pre></div>`;
     }
     let html = escapeHtml(part);
+    html = html.replace(/^###\s+(.+)$/gm, '<strong style="font-size:15px;color:var(--accent-2)">$1</strong>');
+    html = html.replace(/^##\s+(.+)$/gm, '<strong style="font-size:16px;color:var(--accent-2)">$1</strong>');
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
     html = html.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>');
     return html ? `<p>${html}</p>` : '';
   }).join('');
@@ -335,9 +347,11 @@ async function sendMessage() {
   const payload = {
     model: modelId,
     messages: (sys ? [{ role: 'system', content: sys }] : []).concat(messages),
-    temperature: parseFloat(document.getElementById('temp').value) || 0.6,
-    top_p: parseFloat(document.getElementById('topP').value) || 0.95,
+    temperature: parseFloat(document.getElementById('temp').value) || 0.35,
+    top_p: parseFloat(document.getElementById('topP').value) || 0.9,
+    top_k: 20,
     max_tokens: parseInt(document.getElementById('maxTokens').value, 10) || 4096,
+    chat_template_kwargs: { enable_thinking: enableThinking },
     stream: true,
     stream_options: { include_usage: true }
   };
