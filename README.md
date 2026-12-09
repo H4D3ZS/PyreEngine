@@ -2,20 +2,25 @@
 
 **High-speed local AMD RDNA 4 (ROCm) runner & tuning stack for Qwen4-35B-A3B — our own local "mini Opus 5.5" on consumer hardware.**
 
-PyreEngine takes a consumer **AMD Radeon RX 9060 XT (16 GB, `gfx1200`)** running full 4-bit **`Qwen4-35B-A3B` (`Q4_K_M`, 32K context)** from **19.6 tok/s → 96.6 tok/s** (**4.93× speedup**) on Windows without upgrading hardware or downgrading from 4-bit weights — and unlocks **110–150+ tok/s** when paired with 16 GB VRAM-fit quants (`AD-IQ2_XS` / `GSQ-RCO IQ2_S`).
+PyreEngine takes a consumer **AMD Radeon RX 9060 XT (16 GB, `gfx1200`)** running **`Qwen4-35B-A3B` (32K context)** on Windows from **19.6 tok/s** up to:
+- **`142.8 tok/s`** (**7.29× speedup**, loads in **7.6 s**) on **`AtomicChat AD-IQ2_XS`** (100% Full-VRAM + lossless `f16` KV cache + DFlash2 `Q8_0`, using only `12.64 GiB / 16 GiB` VRAM!)
+- **`96.6 tok/s`** (**4.93× speedup**) on full 4-bit **`Q4_K_M`** (`--moe-cache-mib auto` + DFlash2 `Q4_K_M`, zero quantization drop)
 
 ---
 
 ## Verified Benchmarks
 
-Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 322 GB/s)**, **Ryzen 9 3900 (12-core)**, **40 GB DDR4-2400**, running **`Qwen4-35B-A3B-OBLITERATED-Q4_K_M`** (33.1 GB total: 20.16 GiB MoE backbone + 13.4 GiB lazy PLE table) at **32,768 context**:
+Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 322 GB/s)**, **Ryzen 9 3900 (12-core)**, **40 GB DDR4-2400**, at **32,768 context**:
 
-| Setup | Prompt (PP) | Decode (TG) | Speedup | Notes |
-|---|---:|---:|---:|---|
-| Default `llama-server` (broken MTP fallback → FA off, `mmap`, static split) | 112.3 tok/s | **19.6 tok/s** | 1.0× | 2.02 GB VRAM wasted with FA off; 19/40 MoE layers on slow RAM |
-| ROCm + Flash Attention ON + Pinned RAM + `--moe-cache-mib auto` (`q8_0` KV) | 157.7 tok/s | **47.3 tok/s** | 2.41× | Zero drafting; dynamic 12.7 GiB VRAM LRU expert cache |
-| + DFlash2 (`dflash-Q4_K_M`, 229 MB) + `--fit-target 1280` + `ub 1024` + `q8_0` KV | 98.7 tok/s | **88.3 tok/s** | 4.51× | Near-lossless `q8_0` KV cache + WDDM-safe VRAM headroom |
-| **PyreEngine Default** (`dflash-Q4_K_M`, `--fit-target 1280`, `ub 512`, `q4_0` KV) | **105.6 tok/s** | **96.6 tok/s** | **4.93×** | **11,781 MiB VRAM MoE cache + 60% DFlash2 block acceptance** |
+| Model & Setup | Load | Prompt (PP) | Decode (TG) | Speedup | Notes |
+|---|---:|---:|---:|---:|---|
+| `Q4_K_M` default `llama-server` (broken MTP → FA off, `mmap`) | 19.8 s | 112.3 tok/s | **19.6 tok/s** | 1.0× | 2.02 GB VRAM wasted; 19/40 MoE layers on slow RAM |
+| `Q4_K_M` + ROCm + FA ON + Pinned RAM + `--moe-cache-mib auto` (`q8_0` KV) | 33.0 s | 157.7 tok/s | **47.3 tok/s** | 2.41× | Zero drafting; 12.7 GiB VRAM LRU expert cache |
+| `Q4_K_M` + PyreEngine (`dflash-Q4_K_M`, WDDM auto-margin, `q8_0` KV) | 25.0 s | 98.7 tok/s | **88.3 tok/s** | 4.51× | Near-lossless `q8_0` KV cache |
+| `Q4_K_M` + PyreEngine (`dflash-Q4_K_M`, WDDM auto-margin, `q4_0` KV) | 25.0 s | 105.6 tok/s | **96.6 tok/s** | 4.93× | 11.8 GiB VRAM MoE cache + 60% DFlash2 accept |
+| `AD-IQ2_XS` 100% VRAM baseline (no drafting) | 5.6 s | 227.9 tok/s | **57.7 tok/s** | 2.94× | Zero CPU MoE spill; 11.4 GiB weights in VRAM |
+| `AD-IQ2_XS` 100% VRAM + Embedded MTP (`-UseMTP`, `n=2`) | 6.5 s | 193.7 tok/s | **87.7 tok/s** | 4.47× | 78% code / 47% chat accept (`66.9 tok/s` chat) |
+| **`AD-IQ2_XS` + PyreEngine Default (`f16` KV + `dflash-Q8_0`)** | **7.6 s** | **202.2 tok/s** | **142.8 tok/s** | **7.29×** | **100% VRAM (`12.64 GiB`), lossless `f16` KV, 65.3% DFlash accept** |
 
 ---
 
@@ -39,10 +44,13 @@ Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 3
 Double-click **`pyre.bat`** or run in PowerShell:
 
 ```powershell
-# Default max speed (~96.6 tok/s on Q4_K_M @ 32K ctx, q4_0 KV + DFlash2)
+# Default auto-tuned speed (142.8 tok/s on Full-VRAM AD-IQ2_XS; 96.6 tok/s on Q4_K_M)
 .\pyre.ps1
 
-# Near-lossless Q8 KV cache (~88.3 tok/s on Q4_K_M @ 32K ctx)
+# Use embedded MTP head instead of DFlash2 (best for uncensored/creative chat: 67-88 tok/s)
+.\pyre.ps1 -UseMTP
+
+# Force Q8_0 KV cache (useful for Q4_K_M quality or >64K context)
 .\pyre.ps1 -QualityKV
 
 # Custom model path or context length
