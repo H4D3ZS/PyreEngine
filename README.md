@@ -1,0 +1,108 @@
+# PyreEngine
+
+**High-speed local AMD RDNA 4 (ROCm) runner & tuning stack for Qwen4-35B-A3B — our own local "mini Opus 5.5" on consumer hardware.**
+
+PyreEngine takes a consumer **AMD Radeon RX 9060 XT (16 GB, `gfx1200`)** running full 4-bit **`Qwen4-35B-A3B` (`Q4_K_M`, 32K context)** from **19.6 tok/s → 96.6 tok/s** (**4.93× speedup**) on Windows without upgrading hardware or downgrading from 4-bit weights — and unlocks **110–150+ tok/s** when paired with 16 GB VRAM-fit quants (`AD-IQ2_XS` / `GSQ-RCO IQ2_S`).
+
+---
+
+## Verified Benchmarks
+
+Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 322 GB/s)**, **Ryzen 9 3900 (12-core)**, **40 GB DDR4-2400**, running **`Qwen4-35B-A3B-OBLITERATED-Q4_K_M`** (33.1 GB total: 20.16 GiB MoE backbone + 13.4 GiB lazy PLE table) at **32,768 context**:
+
+| Setup | Prompt (PP) | Decode (TG) | Speedup | Notes |
+|---|---:|---:|---:|---|
+| Default `llama-server` (broken MTP fallback → FA off, `mmap`, static split) | 112.3 tok/s | **19.6 tok/s** | 1.0× | 2.02 GB VRAM wasted with FA off; 19/40 MoE layers on slow RAM |
+| ROCm + Flash Attention ON + Pinned RAM + `--moe-cache-mib auto` (`q8_0` KV) | 157.7 tok/s | **47.3 tok/s** | 2.41× | Zero drafting; dynamic 12.7 GiB VRAM LRU expert cache |
+| + DFlash2 (`dflash-Q4_K_M`, 229 MB) + `--fit-target 1280` + `ub 1024` + `q8_0` KV | 98.7 tok/s | **88.3 tok/s** | 4.51× | Near-lossless `q8_0` KV cache + WDDM-safe VRAM headroom |
+| **PyreEngine Default** (`dflash-Q4_K_M`, `--fit-target 1280`, `ub 512`, `q4_0` KV) | **105.6 tok/s** | **96.6 tok/s** | **4.93×** | **11,781 MiB VRAM MoE cache + 60% DFlash2 block acceptance** |
+
+---
+
+## Why PyreEngine Hits ~96+ tok/s on a 16 GB AMD Card
+
+1. **Windows WDDM VRAM Cliff (`--fit-target 1280`):** On Windows, `hipMemGetInfo` does not subtract desktop/DWM VRAM usage. Pushing `llama-server` past ~15 GB caused Windows WDDM to silently page hot GPU buffers to DDR4-2400 RAM (dropping speed from `96.6` down to `33.8 tok/s`). Reserving **`1280 MiB`** keeps the entire `11.8 GiB` MoE hot-expert cache strictly inside physical GDDR6.
+2. **Pinned Host RAM + Lazy PLE + Dynamic VRAM MoE Cache (`--load-mode none --lazy-mode on --moe-cache-mib auto`):** Keeps the 13+ GB n-gram/PLE lookup table streaming lazily from NVMe, pins spilled MoE experts in host RAM instead of evicting `mmap` pages, and caches the hottest routed experts dynamically in VRAM.
+3. **DFlash2 Block-Diffusion Speculative Decoding (`--spec-type draft-dflash --spec-draft-n-max 7`):** Adds a tiny **229 MB** block-diffusion drafter (`block_size = 8`, ~60% acceptance on coding tasks), roughly **2×** decoding speed with bit-identical target verification.
+4. **Flash Attention ON + Compact KV (`--flash-attn on -ctk q4_0 -ctv q4_0` / `q8_0`):** Prevents the `~2.02 GB` compute-buffer bloat seen when Flash Attention falls back to `off`, freeing space for thousands more cached MoE experts.
+
+---
+
+## Quick Start (Windows + AMD RDNA 4 / ROCm)
+
+### Prerequisites
+- **AMD Radeon RX 9060 XT / RX 9070 / RDNA 4** (or ROCm-supported Radeon GPU) with **AMD Adrenalin** driver (26.11.2+ WHQL recommended).
+- **Unsloth's ROCm `llama-server.exe`** (bundled automatically when you install [Unsloth Studio](https://unsloth.ai), including `rocblas` & `hipblaslt` `gfx1200` kernels), or pass `-ServerBin <path>`.
+- A `Qwen4-35B-A3B` GGUF model (or run `.\download_models.ps1`).
+
+### 1. Run PyreEngine (OpenAI API + Web UI)
+Double-click **`pyre.bat`** or run in PowerShell:
+
+```powershell
+# Default max speed (~96.6 tok/s on Q4_K_M @ 32K ctx, q4_0 KV + DFlash2)
+.\pyre.ps1
+
+# Near-lossless Q8 KV cache (~88.3 tok/s on Q4_K_M @ 32K ctx)
+.\pyre.ps1 -QualityKV
+
+# Custom model path or context length
+.\pyre.ps1 -Model "C:\path\to\model.gguf" -Ctx 32768 -Port 8080
+```
+
+Connect any agent/IDE (Cline, OpenCode, Aider, Continue, Atomic Chat custom OpenAI provider) to:
+- **Base URL:** `http://127.0.0.1:8080/v1`
+- **Model:** `PyreEngine/Qwen4-35B-A3B`
+
+### 2. Optional: Push to 110–150+ tok/s (100% Full-VRAM Fit)
+Run the resumable downloader to grab a quant whose Shard 1 fits **100% inside 16 GB VRAM** (zero CPU spill; Shard 2 PLE stays on SSD):
+
+```powershell
+.\download_models.ps1
+```
+- **`[1]` AtomicChat Uncensored `AD-IQ2_XS`** (`12.7 GB` Shard 1 + `11.5 GB` PLE) → 100% VRAM fit
+- **`[2]` Abiray Uncensored `GSQ-RCO IQ2_S`** (`13.8 GB` Shard 1 + `11.5 GB` PLE) → 100% VRAM fit + strong coding + embedded MTP
+- **`[3]` ISTA-DASLab `GSQ-RCO IQ3_XXS`** (`15.5 GB` Shard 1 + `11.5 GB` PLE) → 99.1%–100.2% of BF16 coding quality
+
+### 3. Optional: Native AMD HIP Alternative (`Strata`)
+If you also want to try **Niko1221/Strata** (which ships a native Windows `rx9070` / `gfx1200` ROCm 10.2 HIP package):
+
+```powershell
+.\install_strata_amd.ps1
+```
+
+---
+
+## Using PyreEngine Flags Inside Unsloth Studio
+
+Set these per-model overrides for `Qwen4-35B-A3B` inside **Unsloth Studio**:
+- **Context Length:** `32768`
+- **KV Cache:** `q4_0` (speed, ~96 tok/s) or `q8_0` (quality, ~88 tok/s)
+- **Speculative Decoding:** `dflash` (`spec_draft_n_max = 7`, draft model: `models\dflash-Qwen4-35B-A3B-Q4_K_M.gguf`)
+- **Load Mode:** `none`
+- **uBatch Size:** `512` | **Cache RAM:** `512`
+- **Extra Arguments:**
+  ```text
+  --flash-attn on --lazy-mode on --moe-cache-mib auto --fit-target 1280
+  ```
+
+---
+
+## Credits & Open-Source Community
+
+PyreEngine stands entirely on the shoulders of the open-source local AI community — huge respect and credit to every team and contributor whose breakthroughs made running a local "mini Opus 5.5" at ~100 tok/s on a single consumer AMD GPU possible:
+
+- **[ggml-org / llama.cpp](https://github.com/ggml-org/llama.cpp)** — The core C++/ROCm inference engine, Flash Attention, quantized KV caches, DFlash2 support, and dynamic MoE VRAM caching (`--moe-cache-mib`).
+- **[Unsloth AI](https://github.com/unslothai/unsloth)** & **[unslothai/llama.cpp](https://github.com/unslothai/llama.cpp)** — `--moe-cache-mib auto`, Windows ROCm `gfx1200` prebuilt binaries with full `rocblas`/`hipblaslt` kernels, Unsloth Studio, and the [Qwen4-35B-A3B GGUF & DFlash2 drafter releases](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+- **[Alibaba Qwen Team](https://huggingface.co/Qwen)** — For open-weighting **`Qwen4-35B-A3B`** (3B-active sparse MoE + Gated DeltaNet hybrid attention + offloaded PLE n-gram table + native 1M context).
+- **[RadixArk](https://huggingface.co/RadixArk)** — For the **`Qwen4-35B-A3B-Dflash2`** block-diffusion speculative drafter that nearly doubled our decode speed.
+- **[Niko1221 / Strata](https://github.com/Niko1221/Strata)** — For pioneering AMD RDNA 4 (`gfx1200`) Windows HIP optimization and documenting the critical **Windows WDDM `1280 MiB` VRAM reserve** behavior on 16 GB cards.
+- **[jesdga95 / Basalt](https://github.com/jesdga95/basalt)** — For inspiring the community around ultra-fast MoE expert streaming and local high-throughput inference.
+- **[AtomicBot-ai / Atomic Chat](https://github.com/AtomicBot-ai/Atomic-Chat)** & **[AtomicChat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF)** — For open-sourcing Atomic Chat, TurboQuant, and split-PLE uncensored Qwen4-35B-A3B GGUFs (`AD-IQ2_XS` / `AD-IQ3_S`).
+- **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF)** — For **GSQ-RCO** non-uniform per-tensor quantization preserving near-BF16 coding accuracy at 2.75–3.25 bpw.
+- **[OBLITERATUS](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED)** & **[Abiray](https://huggingface.co/Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF)** — For community uncensored/abliterated Qwen4-35B-A3B builds.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE). Upstream model weights and `llama.cpp` binaries remain subject to their respective licenses.

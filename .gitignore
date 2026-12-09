@@ -1,0 +1,26 @@
+# Private local backups, databases, logs, and secrets
+backups/
+bench_logs/
+*.bak
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+*.key
+
+# Multi-GB local model weights and downloaded engine archives
+models/
+engines/
+*.gguf
+*.bin
+*.safetensors
+*.zip
+*.tar.gz
+*.7z
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
