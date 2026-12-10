@@ -2,7 +2,7 @@
 # Downloads 16 GB VRAM-optimized Qwen4-35B-A3B GGUFs + DFlash2 drafter into .\models\
 
 param(
-    [ValidateSet("dflash", "atomic-iq2xs", "heretic-v2-gsq-iq2s", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "menu")]
+    [ValidateSet("dflash", "atomic-iq2xs", "heretic-v2-gsq-iq2s", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "mythologia52-lora", "menu")]
     [string]$Preset = "menu"
 )
 
@@ -18,8 +18,9 @@ if ($Preset -eq "menu") {
     Write-Host "  [3] Abiray Uncensored GSQ-RCO IQ2_S   (13.8 GB + 11.5 GB PLE) -> 100% VRAM fit, better code + MTP"
     Write-Host "  [4] ISTA-DASLab GSQ-RCO IQ3_XXS       (15.5 GB + 11.5 GB PLE) -> 99.1-100% BF16 code quality"
     Write-Host "  [5] AtomicChat Uncensored AD-IQ3_S    (19.6 GB + 11.5 GB PLE) -> Near-Q4 quality + VRAM MoE cache"
+    Write-Host "  [6] Mythologia 5.2 Qwen4 MoE LoRA F16 (2.45 GB GGUF LoRA)     -> 256-expert MoE + attn_qkv_gate LoRA"
     Write-Host ""
-    $choice = Read-Host "Choose 0-5"
+    $choice = Read-Host "Choose 0-6"
     switch ($choice) {
         "0" { $Preset = "dflash" }
         "1" { $Preset = "atomic-iq2xs" }
@@ -27,6 +28,7 @@ if ($Preset -eq "menu") {
         "3" { $Preset = "abiray-gsq-iq2s" }
         "4" { $Preset = "ista-gsq-iq3xxs" }
         "5" { $Preset = "atomic-iq3s" }
+        "6" { $Preset = "mythologia52-lora" }
         default { Write-Host "Cancelled."; exit 0 }
     }
 }
@@ -83,6 +85,14 @@ $Jobs = switch ($Preset) {
             Files = @(
                 @{ Url = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"; Name = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf" },
                 @{ Url = "https://huggingface.co/Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF/resolve/main/ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"; Name = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" }
+            )
+        }
+    }
+    "mythologia52-lora" {
+        @{
+            Dir = $ModelRoot
+            Files = @(
+                @{ Url = "https://huggingface.co/Lord-H4D3ZS/qwen4-neon-mythologia5.2-lora/resolve/main/qwen4-neon-mythologia5.2-lora-f16.gguf"; Name = "qwen4-neon-mythologia5.2-lora-f16.gguf" }
             )
         }
     }

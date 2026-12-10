@@ -55,7 +55,25 @@ Double-click **`pyre.bat`** or run in PowerShell:
 
 # Custom model path or context length
 .\pyre.ps1 -Model "C:\path\to\model.gguf" -Ctx 32768 -Port 8080
+
+# Load our Mythologia 5.2 256-expert Qwen4 MoE GGUF LoRA
+.\download_models.ps1 -Preset mythologia52-lora
+.\pyre.ps1 -Lora .\models\qwen4-neon-mythologia5.2-lora-f16.gguf
 ```
+
+### Converting Unsloth Qwen4-35B-A3B MoE LoRAs to GGUF (`tools/convert_qwen4_moe_lora.py`)
+Upstream `llama.cpp/convert_lora_to_gguf.py` does not yet unpack Unsloth/PEFT `rank_major` fused 256-expert `ParamWrapper` tensors (`mlp.experts.gate_up_proj` + `mlp.experts.down_proj`) or merge `in_proj_qkv` + `in_proj_z` into `qwen4exp`'s `attn_qkv_gate` weight. Use [`tools/convert_qwen4_moe_lora.py`](tools/convert_qwen4_moe_lora.py):
+
+```powershell
+python .\tools\convert_qwen4_moe_lora.py `
+  --lora-dir .\path\to\adapter `
+  --llama-cpp-dir .\llama.cpp `
+  --base-gguf .\models\AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf `
+  --outtype f16 `
+  --outfile .\models\qwen4-neon-mythologia5.2-lora-f16.gguf
+```
+
+Pre-converted F16 GGUF LoRA weights: **[Lord-H4D3ZS/qwen4-neon-mythologia5.2-lora](https://huggingface.co/Lord-H4D3ZS/qwen4-neon-mythologia5.2-lora)** (`680` tensors: `220` 2D + `120` 3D MoE expert LoRA pairs).
 
 Connect any agent/IDE (Cline, OpenCode, Aider, Continue, Atomic Chat custom OpenAI provider) to:
 - **Base URL:** `http://127.0.0.1:8080/v1`

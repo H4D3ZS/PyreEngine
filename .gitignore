@@ -10,9 +10,11 @@ bench_logs/
 .env
 *.key
 
-# Multi-GB local model weights and downloaded engine archives
+# Multi-GB local model weights, working directories, and downloaded engine archives
 models/
 engines/
+llama.cpp/
+mythologia52/
 *.gguf
 *.bin
 *.safetensors
