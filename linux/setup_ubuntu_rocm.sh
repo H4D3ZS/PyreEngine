@@ -32,19 +32,22 @@ sudo apt-get install -y \
 
 sudo usermod -aG render,video "$USER"
 
-# 3. Check ROCm toolchain (hipcc)
-if ! command -v hipcc >/dev/null 2>&1 && [[ ! -x /opt/rocm/bin/hipcc ]]; then
+# 3. Check ROCm toolchain (supports both /opt/rocm AMD repo and native Ubuntu 26.04/26.10 /usr apt packages)
+if [[ -x /opt/rocm/bin/hipcc ]]; then
+  ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
+  export PATH="$ROCM_PATH/bin:$PATH"
+elif command -v hipcc >/dev/null 2>&1; then
+  ROCM_PATH="${ROCM_PATH:-/usr}"
+else
   echo ""
-  echo "ROCm (hipcc) not found yet. Install ROCm for your Ubuntu release:"
-  echo "  Option A (Ubuntu 24.04/26.04 official AMD repo): https://rocm.docs.amd.com/projects/install-on-linux/en/latest/"
-  echo "  Option B (Ubuntu distro packages if ROCm 6.4+/7.x is in apt): sudo apt install -y rocm-hip-sdk rocblas-dev hipblas-dev"
+  echo "ROCm (hipcc) not found yet. Install native Ubuntu ROCm packages:"
+  echo "  sudo apt update && sudo apt install -y rocm-hip-sdk rocblas-dev hipblas-dev"
+  echo "  (On Ubuntu 26.10, check 'apt search amdrocm-gfx1200' for RDNA 4 library packages too.)"
   echo "After installing ROCm and rebooting, re-run this script to build llama-server for $GPU_ARCH."
   exit 1
 fi
 
-ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
-export PATH="$ROCM_PATH/bin:$PATH"
-echo "Found hipcc: $(command -v hipcc)"
+echo "Found hipcc: $(command -v hipcc) (ROCM_PATH=$ROCM_PATH)"
 hipcc --version | head -n 2
 
 # 4. Clone / update llama.cpp and compile native ROCm llama-server for gfx1200
@@ -55,12 +58,12 @@ else
 fi
 
 HIPCXX="$(command -v hipcc)"
-HIP_CLANG_PATH="$(dirname "$HIPCXX")"
 CMAKE_FLAGS=(
   -B "$LLAMA_DIR/build"
   -G Ninja
   -DGGML_HIP=ON
   -DAMDGPU_TARGETS="$GPU_ARCH"
+  -DCMAKE_HIP_ARCHITECTURES="$GPU_ARCH"
   -DCMAKE_BUILD_TYPE=Release
   -DLLAMA_CURL=ON
   -DLLAMA_BUILD_TESTS=OFF
@@ -68,7 +71,7 @@ CMAKE_FLAGS=(
 )
 
 # Enable rocWMMA FlashAttention automatically if header is installed
-if [[ -f "$ROCM_PATH/include/rocwmma/rocwmma.hpp" ]]; then
+if [[ -f "$ROCM_PATH/include/rocwmma/rocwmma.hpp" || -f /usr/include/rocwmma/rocwmma.hpp ]]; then
   echo "rocWMMA detected -> enabling GGML_HIP_ROCWMMA_FATTN=ON"
   CMAKE_FLAGS+=(-DGGML_HIP_ROCWMMA_FATTN=ON)
 fi
