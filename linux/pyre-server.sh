@@ -169,7 +169,7 @@ ARGS=(
   --flash-attn on
   -ctk "$KV_TYPE"
   -ctv "$KV_TYPE"
-  --load-mode none
+  --load-mode auto
   --lazy-mode on
   --fit on
   --fit-ctx "$CTX"
@@ -194,7 +194,12 @@ fi
 if (( IS_FULL_VRAM == 1 )); then
   ARGS+=(-ngl 99)
 else
-  ARGS+=(--moe-cache-mib auto)
+  # Upstream ggml-org/llama.cpp requires integer MiB for --moe-cache-mib; Unsloth fork accepts 'auto'
+  if "$SERVER_BIN" --help 2>&1 | grep -qE -- '--moe-cache-mib.*auto'; then
+    ARGS+=(--moe-cache-mib auto)
+  else
+    ARGS+=(--moe-cache-mib "${PYRE_MOE_CACHE_MIB:-11500}")
+  fi
 fi
 
 if (( USE_MTP == 1 )); then
