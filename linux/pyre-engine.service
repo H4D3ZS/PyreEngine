@@ -1,0 +1,23 @@
+[Unit]
+Description=PyreEngine Headless AMD ROCm Inference Server (Qwen4-35B-A3B + Mythologia 5.2)
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace YOUR_USER and WorkingDirectory with your Ubuntu username & PyreEngine clone path
+User=YOUR_USER
+Group=render
+SupplementaryGroups=video
+WorkingDirectory=/home/YOUR_USER/PyreEngine
+Environment=PYRE_HOST=0.0.0.0
+Environment=PYRE_PORT=8080
+Environment=PYRE_CTX=65536
+ExecStart=/home/YOUR_USER/PyreEngine/linux/pyre-server.sh
+Restart=on-failure
+RestartSec=5
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
