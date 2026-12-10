@@ -10,6 +10,7 @@ param(
     [int]$Port = 8080,
     [switch]$MaxQuality,
     [switch]$NoAutoStart,
+    [switch]$Restart,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ClaudeArgs
 )
@@ -24,6 +25,26 @@ function Test-PyreHealth {
         return ($r.StatusCode -eq 200)
     } catch {
         return $false
+    }
+}
+
+# Auto-restart stale llama-server if -Restart was requested or it lacks the Claude-safe Jinja template
+$chatTpl = Join-Path $Root "templates\qwen4-claude-safe.jinja"
+if ((Test-PyreHealth) -and !$NoAutoStart) {
+    $stale = $Restart
+    if (!$stale -and (Test-Path $chatTpl)) {
+        $running = Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match "--port\s+$Port\b" }
+        if ($running -and !($running | Where-Object { $_.CommandLine -match "qwen4-claude-safe\.jinja" })) {
+            $stale = $true
+        }
+    }
+    if ($stale) {
+        Write-Host "Restarting stale PyreEngine server on port $Port to load updated Claude-safe Jinja template..." -ForegroundColor Yellow
+        Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match "--port\s+$Port\b" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 2
     }
 }
 
