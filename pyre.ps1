@@ -1,27 +1,40 @@
-﻿# PyreEngine — High-Speed AMD RDNA 4 (ROCm) Runner & Auto-Tuner for Qwen4-35B-A3B
-# Benchmarked on AMD RX 9060 XT 16 GB @ 32K ctx:
-#   - Full-VRAM AD-IQ2_XS (F16 KV + DFlash Q8_0): 142.8 tok/s (loads in 7.6s, 12.6 GiB VRAM)
-#   - Spilled Q4_K_M (Q4 KV + MoE Cache + DFlash): 96.6 tok/s (88.3 tok/s with Q8 KV)
-# OpenAI-compatible API: http://127.0.0.1:8080/v1  |  Built-in Web UI: http://127.0.0.1:8080
+﻿# PyreEngine — High-Speed AMD RDNA 4 (ROCm) Runner & Auto-Tuner for Qwen4-35B-A3B + Mythologia 5.2
+# Benchmarked live on AMD RX 9060 XT 16 GB:
+#   - Mythologia 5.2 Claude Code Preset (64K ctx, Q8_0 LoRA, Q4_0 KV, DFlash Q8_0): 66.0 tok/s fresh cyber | 101.0 tok/s edit (8.4s load)
+#   - Mythologia 5.2 Turbo Preset (32K ctx, Q8_0 LoRA, Q8_0 KV, DFlash Q8_0)      : 61.7 tok/s fresh cyber | 103.2 tok/s edit (362 PP)
+#   - Base AD-IQ2_XS (-NoLora, 32K F16 KV, DFlash Q8_0)                           : 142.8 tok/s code (7.6s load, 12.64 GiB VRAM)
+#   - Spilled Q4_K_M (Q4 KV + MoE Cache + DFlash Q4_K_M)                          : 96.6 tok/s (88.3 tok/s with Q8 KV)
+# Serves BOTH OpenAI (/v1/chat/completions) AND native Anthropic (/v1/messages for Claude Code CLI) + Web UI (http://127.0.0.1:8080)
 
 param(
+    [ValidateSet("auto", "claude", "turbo", "max-quality")]
+    [string]$Preset = "auto",
     [string]$Model = "",
     [string]$ServerBin = "",
     [string]$DraftModel = "",
-    [string]$Lora = "",            # Optional GGUF LoRA adapter (e.g. from Unsloth QLoRA training)
+    [string]$Lora = "",            # Auto-detects mythologia5.2 LoRA if present; pass -NoLora to disable
     [int]$Port = 8080,
-    [int]$Ctx = 32768,
+    [int]$Ctx = 0,                 # 0 = Auto (65536 for -Preset claude, 32768 for turbo/auto/max-quality)
     [int]$VramReserveMiB = 0,      # 0 = Auto-detect Windows WDDM VRAM used by desktop/browser/games + 768 MiB cushion (min 1280)
     [int]$Ubatch = 0,              # 0 = Auto (1024 for Full-VRAM mode, 512 for Spilled MoE-Cache mode)
-    [switch]$QualityKV,            # Force q8_0 KV cache (useful on spilled Q4_K_M or >64K context)
+    [switch]$QualityKV,            # Force q8_0 KV cache
     [switch]$UseMTP,               # Use embedded Qwen4 MTP head (n=2) instead of DFlash2
-    [switch]$NoDFlash              # Disable speculative decoding completely
+    [switch]$NoDFlash,             # Disable speculative decoding completely
+    [switch]$NoLora                # Disable auto-loading local Mythologia 5.2 LoRA
 )
 
 $Root = $PSScriptRoot
 $ModelsDir = Join-Path $Root "models"
 $WebUiDir  = Join-Path $Root "webui"
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
+
+# Apply preset defaults
+if ($Ctx -le 0) {
+    $Ctx = if ($Preset -eq "claude") { 65536 } else { 32768 }
+}
+if ($Preset -eq "max-quality") {
+    $QualityKV = $true
+}
 
 # 1. Locate ROCm llama-server.exe (Unsloth Studio prebuilt or PATH)
 if ([string]::IsNullOrWhiteSpace($ServerBin)) {
@@ -44,27 +57,34 @@ if ([string]::IsNullOrWhiteSpace($ServerBin) -or !(Test-Path $ServerBin)) {
     exit 1
 }
 
-# 2. Auto-discover best Qwen4-35B-A3B GGUF (16GB-fit models first, then HF cache)
+# 2. Auto-discover best Qwen4-35B-A3B GGUF
 if ([string]::IsNullOrWhiteSpace($Model)) {
-    $localPreferred = @(
-        (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf"),
-        (Join-Path $ModelsDir "Heretic-v2-Qwen4-35B-A3B-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
-        (Join-Path $ModelsDir "Abiray-Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
-        (Join-Path $ModelsDir "ISTA-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS\Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"),
-        (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ3_S\Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf")
-    )
-    foreach ($c in $localPreferred) {
-        if (Test-Path $c) { $Model = $c; break }
+    $hfHub = Join-Path $env:USERPROFILE ".cache\huggingface\hub"
+    if ($Preset -eq "max-quality" -and (Test-Path $hfHub)) {
+        # Prefer full Q4_K_M (~21 GB) in max-quality preset
+        $q4Found = Get-ChildItem -Path $hfHub -Recurse -Filter "*Qwen4-35B-A3B*Q4_K_M*.gguf" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch '00002-of-|mmproj|ngram|dflash|mtp-' } |
+            Sort-Object Length -Descending | Select-Object -First 1
+        if ($q4Found) { $Model = $q4Found.FullName }
     }
     if ([string]::IsNullOrWhiteSpace($Model)) {
-        $hfHub = Join-Path $env:USERPROFILE ".cache\huggingface\hub"
-        if (Test-Path $hfHub) {
-            $found = Get-ChildItem -Path $hfHub -Recurse -Filter "*Qwen4-35B-A3B*.gguf" -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -notmatch '00002-of-|mmproj|ngram|dflash|mtp-' } |
-                Sort-Object Length -Descending |
-                Select-Object -First 1
-            if ($found) { $Model = $found.FullName }
+        $localPreferred = @(
+            (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf"),
+            (Join-Path $ModelsDir "Heretic-v2-Qwen4-35B-A3B-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-Heretic-v2-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
+            (Join-Path $ModelsDir "Abiray-Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ2_S-00001-of-00002.gguf"),
+            (Join-Path $ModelsDir "ISTA-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS\Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"),
+            (Join-Path $ModelsDir "AtomicChat-Qwen4-35B-A3B-Uncensored-AD-IQ3_S\Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf")
+        )
+        foreach ($c in $localPreferred) {
+            if (Test-Path $c) { $Model = $c; break }
         }
+    }
+    if ([string]::IsNullOrWhiteSpace($Model) -and (Test-Path $hfHub)) {
+        $found = Get-ChildItem -Path $hfHub -Recurse -Filter "*Qwen4-35B-A3B*.gguf" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch '00002-of-|mmproj|ngram|dflash|mtp-' } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+        if ($found) { $Model = $found.FullName }
     }
 }
 
@@ -77,7 +97,31 @@ if ([string]::IsNullOrWhiteSpace($Model) -or !(Test-Path $Model)) {
 $modelGB    = [math]::Round((Get-Item $Model).Length / 1GB, 2)
 $isFullVram = ($modelGB -le 15.0)
 
-# 3. Locate DFlash2 drafter (Full-VRAM prefers Q8_0 -> 142.8 tok/s; Spilled prefers Q4_K_M -> more MoE cache)
+# 2b. Auto-discover local Mythologia 5.2 LoRA (Q8_0 for 16GB Full-VRAM zero-spill; F16 for max-quality)
+if (!$NoLora -and [string]::IsNullOrWhiteSpace($Lora)) {
+    $loraCandidates = if ($Preset -eq "max-quality") {
+        @(
+            (Join-Path $Root "mythologia52\qwen4-neon-mythologia5.2-lora-f16.gguf"),
+            (Join-Path $ModelsDir "qwen4-neon-mythologia5.2-lora-f16.gguf"),
+            (Join-Path $Root "mythologia52\qwen4-neon-mythologia5.2-lora-q8_0.gguf"),
+            (Join-Path $ModelsDir "qwen4-neon-mythologia5.2-lora-q8_0.gguf")
+        )
+    } else {
+        @(
+            (Join-Path $Root "mythologia52\qwen4-neon-mythologia5.2-lora-q8_0.gguf"),
+            (Join-Path $ModelsDir "qwen4-neon-mythologia5.2-lora-q8_0.gguf"),
+            (Join-Path $Root "mythologia52\qwen4-neon-mythologia5.2-lora-f16.gguf"),
+            (Join-Path $ModelsDir "qwen4-neon-mythologia5.2-lora-f16.gguf")
+        )
+    }
+    foreach ($lc in $loraCandidates) {
+        if (Test-Path $lc) { $Lora = $lc; break }
+    }
+}
+$hasLora = (![string]::IsNullOrWhiteSpace($Lora))
+$modelAlias = if ($hasLora -and $Lora -match "mythologia") { "PyreEngine/qwen4-neon-mythologia5.2" } else { "PyreEngine/Qwen4-35B-A3B" }
+
+# 3. Locate DFlash2 drafter (Full-VRAM prefers Q8_0; Spilled MoE prefers Q4_K_M for larger expert cache)
 if (!$NoDFlash -and !$UseMTP -and [string]::IsNullOrWhiteSpace($DraftModel)) {
     $dQ8 = Join-Path $ModelsDir "dflash-Qwen4-35B-A3B-Q8_0.gguf"
     $dQ4 = Join-Path $ModelsDir "dflash-Qwen4-35B-A3B-Q4_K_M.gguf"
@@ -123,7 +167,6 @@ if ($VramReserveMiB -le 0) {
         }
     } catch {}
     $VramReserveMiB = [math]::Max(1280, [int]([math]::Ceiling($otherVramMiB + 768)))
-    # Cap reserve so we always leave room for the model even if counters spike
     if ($VramReserveMiB -gt 4096) { $VramReserveMiB = 4096 }
 }
 
@@ -131,17 +174,20 @@ if ($Ubatch -le 0) {
     $Ubatch = if ($isFullVram) { 1024 } else { 512 }
 }
 
+# 5. Smart VRAM-safe KV selection (verified against RX 9060 XT 16 GB WDDM cliff)
 if ($QualityKV) {
     $kvType = "q8_0"
-} elseif ($isFullVram -and $Ctx -le 65536) {
+} elseif ($isFullVram -and !$hasLora -and $Ctx -le 65536) {
     $kvType = "f16"
+} elseif ($isFullVram -and $hasLora -and $Ctx -le 32768) {
+    $kvType = "q8_0"
 } else {
     $kvType = "q4_0"
 }
 
 $argsList = @(
     "-m", $Model,
-    "--alias", "PyreEngine/Qwen4-35B-A3B",
+    "--alias", $modelAlias,
     "--host", "127.0.0.1",
     "--port", "$Port",
     "--parallel", "1",
@@ -163,7 +209,7 @@ if (Test-Path (Join-Path $WebUiDir "index.html")) {
     $argsList += @("--path", $WebUiDir)
 }
 
-if (![string]::IsNullOrWhiteSpace($Lora)) {
+if ($hasLora) {
     if (!(Test-Path $Lora)) {
         Write-Host "ERROR: LoRA adapter not found: $Lora" -ForegroundColor Red
         exit 1
@@ -183,10 +229,10 @@ Write-Host ""
 
 if (!$isFullVram) {
     $argsList += @("--moe-cache-mib", "auto")
-    Write-Host "  Mode    : Spilled MoE + VRAM Hot-Expert Cache ($modelGB GB file)" -ForegroundColor Cyan
+    Write-Host "  Mode    : Spilled MoE + VRAM Hot-Expert Cache ($modelGB GB file | Preset: $Preset)" -ForegroundColor Cyan
 } else {
     $argsList += @("-ngl", "99")
-    Write-Host "  Mode    : 100% Full-VRAM Offload ($modelGB GB shard 1 -> ~130-143 tok/s)" -ForegroundColor Green
+    Write-Host "  Mode    : 100% Full-VRAM Offload ($modelGB GB shard 1 | Preset: $Preset)" -ForegroundColor Green
 }
 
 if ($UseMTP) {
@@ -200,14 +246,17 @@ if ($UseMTP) {
 }
 
 Write-Host "  Model   : $(Split-Path $Model -Leaf)" -ForegroundColor White
-if (![string]::IsNullOrWhiteSpace($Lora)) {
-    Write-Host "  LoRA    : $(Split-Path $Lora -Leaf)" -ForegroundColor Magenta
+Write-Host "  Alias   : $modelAlias" -ForegroundColor White
+if ($hasLora) {
+    $loraMiB = [math]::Round((Get-Item $Lora).Length / 1MB, 0)
+    Write-Host "  LoRA    : $(Split-Path $Lora -Leaf) ($loraMiB MiB)" -ForegroundColor Magenta
 }
 Write-Host "  Config  : KV=$kvType | Ctx=$Ctx | uBatch=$Ubatch | WDDM Margin=${VramReserveMiB} MiB" -ForegroundColor White
 if ($otherVramMiB -gt 1400) {
     Write-Host "  Notice  : Other apps using $([math]::Round($otherVramMiB)) MiB VRAM (top: $topConsumer) -> auto-adjusted WDDM margin." -ForegroundColor Yellow
 }
-Write-Host "  API     : http://127.0.0.1:$Port/v1   (Web UI: http://127.0.0.1:$Port)" -ForegroundColor Green
+Write-Host "  OpenAI  : http://127.0.0.1:$Port/v1   (Web UI: http://127.0.0.1:$Port)" -ForegroundColor Green
+Write-Host "  Claude  : http://127.0.0.1:$Port      (Anthropic /v1/messages -> run .\pyre-claude.bat)" -ForegroundColor Green
 Write-Host ""
 
 & $ServerBin @argsList

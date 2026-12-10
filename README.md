@@ -20,7 +20,9 @@ Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 3
 | `Q4_K_M` + PyreEngine (`dflash-Q4_K_M`, WDDM auto-margin, `q4_0` KV) | 25.0 s | 105.6 tok/s | **96.6 tok/s** | 4.93× | 11.8 GiB VRAM MoE cache + 60% DFlash2 accept |
 | `AD-IQ2_XS` 100% VRAM baseline (no drafting) | 5.6 s | 227.9 tok/s | **57.7 tok/s** | 2.94× | Zero CPU MoE spill; 11.4 GiB weights in VRAM |
 | `AD-IQ2_XS` 100% VRAM + Embedded MTP (`-UseMTP`, `n=2`) | 6.5 s | 193.7 tok/s | **87.7 tok/s** | 4.47× | 78% code / 47% chat accept (`66.9 tok/s` chat) |
-| **`AD-IQ2_XS` + PyreEngine Default (`f16` KV + `dflash-Q8_0`)** | **7.6 s** | **202.2 tok/s** | **142.8 tok/s** | **7.29×** | **100% VRAM (`12.64 GiB`), lossless `f16` KV, 65.3% DFlash accept** |
+| **`AD-IQ2_XS` + PyreEngine Default (`-NoLora`, `f16` KV + `dflash-Q8_0`)** | **7.6 s** | **202.2 tok/s** | **142.8 tok/s** | **7.29×** | **100% VRAM (`12.64 GiB`), lossless `f16` KV, 65.3% DFlash accept** |
+| **`Mythologia 5.2` Turbo (`32K`, `q8_0` LoRA, `q8_0` KV, `dflash-Q8_0`)** | **9.3 s** | **362.0 tok/s** | **61.7–103.2 tok/s** | **5.27×** | **256-expert MoE LoRA (`1.75 GiB`), 46% fresh / 96.3% edit accept** |
+| **`Mythologia 5.2` Claude Code (`64K`, `q8_0` LoRA, `q4_0` KV, `dflash-Q8_0`)** | **8.4 s** | **245.3 tok/s** | **66.0–101.0 tok/s** | **5.15×** | **64K ctx + native Anthropic `/v1/messages` + tool calling** |
 
 ---
 
@@ -40,25 +42,26 @@ Measured live on **Windows 10 x64**, **AMD Radeon RX 9060 XT 16 GB (`gfx1200`, 3
 - **Unsloth's ROCm `llama-server.exe`** (bundled automatically when you install [Unsloth Studio](https://unsloth.ai), including `rocblas` & `hipblaslt` `gfx1200` kernels), or pass `-ServerBin <path>`.
 - A `Qwen4-35B-A3B` GGUF model (or run `.\download_models.ps1`).
 
-### 1. Run PyreEngine (OpenAI API + Web UI)
+### 1. Run PyreEngine (OpenAI API + Anthropic Claude Code API + Web UI)
 Double-click **`pyre.bat`** or run in PowerShell:
 
 ```powershell
-# Default auto-tuned speed (142.8 tok/s on Full-VRAM AD-IQ2_XS; 96.6 tok/s on Q4_K_M)
+# Default auto-tuned speed (auto-loads Mythologia 5.2 Q8_0 LoRA if present)
 .\pyre.ps1
 
-# Use embedded MTP head instead of DFlash2 (best for uncensored/creative chat: 67-88 tok/s)
-.\pyre.ps1 -UseMTP
+# Claude Code CLI preset (64K context, Q8_0 LoRA, Q4_0 KV, DFlash Q8_0 -> 66-101 tok/s)
+.\pyre.ps1 -Preset claude
 
-# Force Q8_0 KV cache (useful for Q4_K_M quality or >64K context)
-.\pyre.ps1 -QualityKV
+# Max-Quality preset (full 4-bit Q4_K_M + lossless F16 LoRA + Q8_0 KV + MoE Cache)
+.\pyre.ps1 -Preset max-quality
 
-# Custom model path or context length
-.\pyre.ps1 -Model "C:\path\to\model.gguf" -Ctx 32768 -Port 8080
+# Pure base AD-IQ2_XS without LoRA (142.8 tok/s, lossless F16 KV)
+.\pyre.ps1 -NoLora
 
-# Load our Mythologia 5.2 256-expert Qwen4 MoE GGUF LoRA
-.\download_models.ps1 -Preset mythologia52-lora
-.\pyre.ps1 -Lora .\models\qwen4-neon-mythologia5.2-lora-f16.gguf
+# Launch Claude Code CLI directly against local Mythologia 5.2 (leaves ~/.claude/settings.json untouched!)
+.\pyre-claude.bat
+# Or with Max-Quality 4-bit base + F16 LoRA:
+.\pyre-claude.ps1 -MaxQuality
 ```
 
 ### Converting Unsloth Qwen4-35B-A3B MoE LoRAs to GGUF (`tools/convert_qwen4_moe_lora.py`)
