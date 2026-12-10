@@ -26,6 +26,7 @@ param(
 $Root = $PSScriptRoot
 $ModelsDir = Join-Path $Root "models"
 $WebUiDir  = Join-Path $Root "webui"
+$ChatTpl   = Join-Path $Root "templates\qwen4-claude-safe.jinja"
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 
 # Apply preset defaults
@@ -207,6 +208,10 @@ $argsList = @(
 
 if (Test-Path (Join-Path $WebUiDir "index.html")) {
     $argsList += @("--path", $WebUiDir)
+}
+
+if (Test-Path $ChatTpl) {
+    $argsList += @("--chat-template-file", $ChatTpl)
 }
 
 if ($hasLora) {
