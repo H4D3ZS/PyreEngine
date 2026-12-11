@@ -152,6 +152,21 @@
     padding: 8px 10px;
   }
   .composer:focus-within { border-color: var(--accent); }
+  .composer-wrap { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  .img-strip { display: none; gap: 8px; flex-wrap: wrap; }
+  .img-strip.has-items { display: flex; }
+  .img-chip {
+    position: relative; width: 68px; height: 68px; border-radius: 8px; overflow: hidden;
+    border: 1px solid var(--border); background: #0b0c10;
+  }
+  .img-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .img-chip button {
+    position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%;
+    border: none; background: rgba(12,13,16,0.85); color: #fff; font-size: 12px; line-height: 1;
+    cursor: pointer; display: grid; place-items: center;
+  }
+  .bubble-imgs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .bubble-imgs img { max-width: 240px; max-height: 180px; border-radius: 8px; border: 1px solid var(--border); }
   #input {
     flex: 1; background: transparent; border: none; color: var(--text); font-family: var(--sans);
     font-size: 14.5px; resize: none; max-height: 180px; min-height: 24px; line-height: 1.45;
@@ -205,10 +220,15 @@
   </main>
 
   <footer>
-    <div class="composer">
-      <textarea id="input" rows="1" placeholder="Ask PyreEngine anything..."></textarea>
-      <button class="btn danger" id="stopBtn" style="display:none">Stop</button>
-      <button class="btn primary" id="sendBtn">Send</button>
+    <div class="composer-wrap">
+      <div class="img-strip" id="imgStrip"></div>
+      <div class="composer" id="composerBox">
+        <input type="file" id="imgInput" accept="image/*" multiple style="display:none" />
+        <button class="btn" id="imgBtn" title="Attach image (or Ctrl+V paste screenshot)">+ Img</button>
+        <textarea id="input" rows="1" placeholder="Ask PyreEngine anything... (paste screenshots with Ctrl+V)"></textarea>
+        <button class="btn danger" id="stopBtn" style="display:none">Stop</button>
+        <button class="btn primary" id="sendBtn">Send</button>
+      </div>
     </div>
   </footer>
 
@@ -222,7 +242,47 @@ const dotEl = document.getElementById('dot');
 const statusText = document.getElementById('statusText');
 const settingsPanel = document.getElementById('settingsPanel');
 const thinkToggle = document.getElementById('thinkToggle');
+const imgBtn = document.getElementById('imgBtn');
+const imgInput = document.getElementById('imgInput');
+const imgStrip = document.getElementById('imgStrip');
+const composerBox = document.getElementById('composerBox');
 document.getElementById('toggleSettings').onclick = () => settingsPanel.classList.toggle('open');
+
+let pendingImages = [];
+function renderImgStrip() {
+  imgStrip.innerHTML = '';
+  imgStrip.classList.toggle('has-items', pendingImages.length > 0);
+  pendingImages.forEach((url, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'img-chip';
+    chip.innerHTML = `<img src="${url}" alt="attachment" /><button title="Remove">&times;</button>`;
+    chip.querySelector('button').onclick = () => { pendingImages.splice(idx, 1); renderImgStrip(); };
+    imgStrip.appendChild(chip);
+  });
+}
+function addImageFiles(files) {
+  for (const f of files) {
+    if (!f || !f.type.startsWith('image/')) continue;
+    const reader = new FileReader();
+    reader.onload = () => { pendingImages.push(reader.result); renderImgStrip(); };
+    reader.readAsDataURL(f);
+  }
+}
+imgBtn.onclick = () => imgInput.click();
+imgInput.onchange = () => { addImageFiles(imgInput.files); imgInput.value = ''; };
+inputEl.addEventListener('paste', (e) => {
+  const items = e.clipboardData && e.clipboardData.items;
+  if (!items) return;
+  const imgs = [];
+  for (const it of items) { if (it.type && it.type.startsWith('image/')) imgs.push(it.getAsFile()); }
+  if (imgs.length) { addImageFiles(imgs); }
+});
+composerBox.addEventListener('dragover', (e) => { e.preventDefault(); composerBox.style.borderColor = 'var(--accent)'; });
+composerBox.addEventListener('dragleave', () => { composerBox.style.borderColor = ''; });
+composerBox.addEventListener('drop', (e) => {
+  e.preventDefault(); composerBox.style.borderColor = '';
+  if (e.dataTransfer && e.dataTransfer.files) addImageFiles(e.dataTransfer.files);
+});
 
 let enableThinking = true;
 thinkToggle.onclick = () => {
@@ -285,7 +345,7 @@ window.copyCode = (id, btn) => {
   });
 };
 
-function addMessage(role, content) {
+function addMessage(role, content, images = []) {
   const empty = document.getElementById('emptyState');
   if (empty) empty.remove();
   const wrap = document.createElement('div');
@@ -293,7 +353,17 @@ function addMessage(role, content) {
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   if (role === 'user') {
-    bubble.textContent = content;
+    if (images.length) {
+      const imgsDiv = document.createElement('div');
+      imgsDiv.className = 'bubble-imgs';
+      images.forEach(src => { const i = document.createElement('img'); i.src = src; imgsDiv.appendChild(i); });
+      bubble.appendChild(imgsDiv);
+    }
+    if (content) {
+      const txt = document.createElement('div');
+      txt.textContent = content;
+      bubble.appendChild(txt);
+    }
   } else {
     bubble.innerHTML = '<div class="think-slot"></div><div class="md"></div>';
   }
@@ -328,12 +398,21 @@ sendBtn.onclick = sendMessage;
 
 async function sendMessage() {
   const prompt = inputEl.value.trim();
-  if (!prompt || abortCtrl) return;
+  const attached = pendingImages.slice();
+  if ((!prompt && attached.length === 0) || abortCtrl) return;
   inputEl.value = '';
   inputEl.style.height = 'auto';
+  pendingImages = [];
+  renderImgStrip();
 
-  messages.push({ role: 'user', content: prompt });
-  addMessage('user', prompt);
+  if (attached.length > 0) {
+    const parts = attached.map(url => ({ type: 'image_url', image_url: { url } }));
+    if (prompt) parts.push({ type: 'text', text: prompt });
+    messages.push({ role: 'user', content: parts });
+  } else {
+    messages.push({ role: 'user', content: prompt });
+  }
+  addMessage('user', prompt, attached);
 
   const ui = addMessage('assistant', '');
   const thinkSlot = ui.bubble.querySelector('.think-slot');

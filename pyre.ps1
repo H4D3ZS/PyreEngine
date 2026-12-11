@@ -13,6 +13,7 @@ param(
     [string]$ServerBin = "",
     [string]$DraftModel = "",
     [string]$Lora = "",            # Auto-detects mythologia5.2 LoRA if present; pass -NoLora to disable
+    [string]$Mmproj = "",          # Auto-detects local mmproj-Qwen4-35B-A3B-*.gguf if present; pass -NoVision to disable
     [int]$Port = 8080,
     [int]$Ctx = 0,                 # 0 = Auto (65536 for -Preset claude, 32768 for turbo/auto/max-quality)
     [int]$VramReserveMiB = 0,      # 0 = Auto-detect Windows WDDM VRAM used by desktop/browser/games + 768 MiB cushion (min 1280)
@@ -20,7 +21,10 @@ param(
     [switch]$QualityKV,            # Force q8_0 KV cache
     [switch]$UseMTP,               # Use embedded Qwen4 MTP head (n=2) instead of DFlash2
     [switch]$NoDFlash,             # Disable speculative decoding completely
-    [switch]$NoLora                # Disable auto-loading local Mythologia 5.2 LoRA
+    [switch]$NoLora,               # Disable auto-loading local Mythologia 5.2 LoRA
+    [switch]$Vision,               # Force-enable vision (auto-downloads mmproj-Qwen4-35B-A3B-F16.gguf if missing)
+    [switch]$VisionGpu,            # Offload mmproj to GPU VRAM (default keeps mmproj on CPU -> 0 MB VRAM cost)
+    [switch]$NoVision              # Disable vision projector even if local mmproj is present
 )
 
 $Root = $PSScriptRoot
@@ -122,6 +126,25 @@ if (!$NoLora -and [string]::IsNullOrWhiteSpace($Lora)) {
 $hasLora = (![string]::IsNullOrWhiteSpace($Lora))
 $modelAlias = if ($hasLora -and $Lora -match "mythologia") { "PyreEngine/qwen4-neon-mythologia5.2" } else { "PyreEngine/Qwen4-35B-A3B" }
 
+# 2c. Auto-discover Qwen4-35B-A3B Vision projector (mmproj); runs on CPU RAM by default (0 MB VRAM cost)
+if (!$NoVision -and [string]::IsNullOrWhiteSpace($Mmproj)) {
+    $mmCandidates = @(
+        (Join-Path $ModelsDir "mmproj-Qwen4-35B-A3B-F16.gguf"),
+        (Join-Path $ModelsDir "mmproj-Qwen4-35B-A3B-BF16.gguf"),
+        (Join-Path $ModelsDir "mmproj-F16.gguf"),
+        (Join-Path $ModelsDir "mmproj-BF16.gguf")
+    )
+    foreach ($mc in $mmCandidates) {
+        if (Test-Path $mc) { $Mmproj = $mc; break }
+    }
+    if ($Vision -and [string]::IsNullOrWhiteSpace($Mmproj)) {
+        $Mmproj = Join-Path $ModelsDir "mmproj-Qwen4-35B-A3B-F16.gguf"
+        Write-Host "Vision projector not found; downloading mmproj-Qwen4-35B-A3B-F16.gguf (858 MB)..." -ForegroundColor Yellow
+        & curl.exe -L -C - --retry 5 --retry-delay 3 -o $Mmproj "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-F16.gguf"
+    }
+}
+$hasVision = (!$NoVision -and ![string]::IsNullOrWhiteSpace($Mmproj))
+
 # 3. Locate DFlash2 drafter (Full-VRAM prefers Q8_0; Spilled MoE prefers Q4_K_M for larger expert cache)
 if (!$NoDFlash -and !$UseMTP -and [string]::IsNullOrWhiteSpace($DraftModel)) {
     $dQ8 = Join-Path $ModelsDir "dflash-Qwen4-35B-A3B-Q8_0.gguf"
@@ -222,6 +245,17 @@ if ($hasLora) {
     $argsList += @("--lora", $Lora)
 }
 
+if ($hasVision) {
+    if (!(Test-Path $Mmproj)) {
+        Write-Host "ERROR: Vision mmproj file not found: $Mmproj" -ForegroundColor Red
+        exit 1
+    }
+    $argsList += @("--mmproj", $Mmproj)
+    if (!$VisionGpu) {
+        $argsList += @("--no-mmproj-offload")
+    }
+}
+
 Write-Host ""
 Write-Host "  ____                  _____             _             " -ForegroundColor Red
 Write-Host " |  _ \ _   _ _ __ ___ | ____|_ __   __ _(_)_ __   ___  " -ForegroundColor Red
@@ -255,6 +289,11 @@ Write-Host "  Alias   : $modelAlias" -ForegroundColor White
 if ($hasLora) {
     $loraMiB = [math]::Round((Get-Item $Lora).Length / 1MB, 0)
     Write-Host "  LoRA    : $(Split-Path $Lora -Leaf) ($loraMiB MiB)" -ForegroundColor Magenta
+}
+if ($hasVision) {
+    $mmMiB = [math]::Round((Get-Item $Mmproj).Length / 1MB, 0)
+    $mmLoc = if ($VisionGpu) { "GPU VRAM" } else { "CPU RAM (0 MiB VRAM)" }
+    Write-Host "  Vision  : $(Split-Path $Mmproj -Leaf) ($mmMiB MiB on $mmLoc)" -ForegroundColor Cyan
 }
 Write-Host "  Config  : KV=$kvType | Ctx=$Ctx | uBatch=$Ubatch | WDDM Margin=${VramReserveMiB} MiB" -ForegroundColor White
 if ($otherVramMiB -gt 1400) {

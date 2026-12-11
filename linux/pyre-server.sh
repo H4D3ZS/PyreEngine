@@ -21,12 +21,15 @@ UBATCH="${PYRE_UBATCH:-1024}"
 MODEL="${PYRE_MODEL:-}"
 LORA="${PYRE_LORA:-}"
 DRAFT="${PYRE_DRAFT:-}"
+MMPROJ="${PYRE_MMPROJ:-}"
 SERVER_BIN="${PYRE_SERVER_BIN:-}"
 NO_LORA=0
 PREFER_Q8_LORA=0
 NO_DFLASH=0
 USE_MTP=0
 QUALITY_KV=0
+VISION_GPU=0
+NO_VISION=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -38,12 +41,16 @@ while [[ $# -gt 0 ]]; do
     --model) MODEL="$2"; shift 2 ;;
     --lora) LORA="$2"; shift 2 ;;
     --draft) DRAFT="$2"; shift 2 ;;
+    --mmproj) MMPROJ="$2"; shift 2 ;;
     --lora-q8) PREFER_Q8_LORA=1; shift ;;
     --no-lora) NO_LORA=1; shift ;;
     --no-dflash) NO_DFLASH=1; shift ;;
     --use-mtp) USE_MTP=1; shift ;;
     --quality-kv) QUALITY_KV=1; shift ;;
     --max-quality) PRESET="max-quality"; QUALITY_KV=1; shift ;;
+    --vision) NO_VISION=0; shift ;;
+    --vision-gpu) VISION_GPU=1; NO_VISION=0; shift ;;
+    --no-vision) NO_VISION=1; shift ;;
     *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
@@ -129,6 +136,15 @@ if (( NO_DFLASH == 0 && USE_MTP == 0 )) && [[ -z "$DRAFT" ]]; then
   done
 fi
 
+# 4b. Auto-discover Qwen4-35B-A3B Vision projector (mmproj); CPU RAM default saves 860 MiB VRAM for F16 LoRA + KV
+if (( NO_VISION == 0 )) && [[ -z "$MMPROJ" ]]; then
+  for mname in "mmproj-Qwen4-35B-A3B-F16.gguf" "mmproj-Qwen4-35B-A3B-BF16.gguf" "mmproj-F16.gguf" "mmproj-BF16.gguf"; do
+    for dir in "$ROOT/models" "$WIN_AI/models"; do
+      if [[ -f "$dir/$mname" ]]; then MMPROJ="$dir/$mname"; break 2; fi
+    done
+  done
+fi
+
 # 5. API Key (required when listening on 0.0.0.0 for LAN/Tailscale security)
 API_KEY="${PYRE_API_KEY:-}"
 if [[ -z "$API_KEY" && "$HOST" != "127.0.0.1" && "$HOST" != "localhost" ]]; then
@@ -191,6 +207,12 @@ fi
 if [[ -n "$LORA" ]]; then
   ARGS+=(--lora "$LORA")
 fi
+if (( NO_VISION == 0 )) && [[ -n "$MMPROJ" ]]; then
+  ARGS+=(--mmproj "$MMPROJ")
+  if (( VISION_GPU == 0 )); then
+    ARGS+=(--no-mmproj-offload)
+  fi
+fi
 if (( IS_FULL_VRAM == 1 )); then
   ARGS+=(-ngl 99)
 else
@@ -216,6 +238,11 @@ echo "  Model  : $(basename "$MODEL")"
 echo "  Alias  : $MODEL_ALIAS"
 echo "  LoRA   : ${LORA:-none}"
 echo "  Draft  : ${DRAFT:-none}"
+if (( NO_VISION == 0 )) && [[ -n "$MMPROJ" ]]; then
+  echo "  Vision : $(basename "$MMPROJ") ($( (( VISION_GPU == 1 )) && echo 'GPU VRAM' || echo 'CPU RAM, 0 MiB VRAM' ))"
+else
+  echo "  Vision : disabled"
+fi
 echo "  Config : KV=$KV_TYPE | Ctx=$CTX | uBatch=$UBATCH | Headless VRAM reserve=256 MiB"
 echo "  Bind   : http://$HOST:$PORT (LAN: http://${LAN_IP:-<server-ip>}:$PORT)"
 if [[ -n "$API_KEY" ]]; then

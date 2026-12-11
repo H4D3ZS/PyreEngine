@@ -9,6 +9,8 @@
 param(
     [int]$Port = 8080,
     [switch]$MaxQuality,
+    [switch]$Vision,
+    [switch]$NoVision,
     [switch]$NoAutoStart,
     [switch]$Restart,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -38,6 +40,9 @@ if ((Test-PyreHealth) -and !$NoAutoStart) {
         if ($running -and !($running | Where-Object { $_.CommandLine -match "qwen4-claude-safe\.jinja" })) {
             $stale = $true
         }
+        if ($Vision -and $running -and !($running | Where-Object { $_.CommandLine -match "--mmproj\b" })) {
+            $stale = $true
+        }
     }
     if ($stale) {
         Write-Host "Restarting stale PyreEngine server on port $Port to load updated Claude-safe Jinja template..." -ForegroundColor Yellow
@@ -56,7 +61,10 @@ if (!(Test-PyreHealth)) {
     $preset = if ($MaxQuality) { "max-quality" } else { "claude" }
     Write-Host "Starting PyreEngine ($preset) on $BaseUrl in a background window..." -ForegroundColor Cyan
     $pyreScript = Join-Path $Root "pyre.ps1"
-    Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$pyreScript`"", "-Preset", $preset, "-Port", "$Port"
+    $pyreArgs = @("-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$pyreScript`"", "-Preset", $preset, "-Port", "$Port")
+    if ($Vision) { $pyreArgs += "-Vision" }
+    if ($NoVision) { $pyreArgs += "-NoVision" }
+    Start-Process powershell -ArgumentList $pyreArgs
     Write-Host -NoNewline "Waiting for model load (~9s)" -ForegroundColor Yellow
     $ready = $false
     for ($i = 0; $i -lt 90; $i++) {

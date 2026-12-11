@@ -2,7 +2,7 @@
 # Downloads 16 GB VRAM-optimized Qwen4-35B-A3B GGUFs + DFlash2 drafter into .\models\
 
 param(
-    [ValidateSet("dflash", "atomic-iq2xs", "heretic-v2-gsq-iq2s", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "mythologia52-lora", "mythologia52-lora-q8", "menu")]
+    [ValidateSet("dflash", "atomic-iq2xs", "heretic-v2-gsq-iq2s", "atomic-iq3s", "abiray-gsq-iq2s", "ista-gsq-iq3xxs", "mythologia52-lora", "mythologia52-lora-q8", "mmproj", "menu")]
     [string]$Preset = "menu"
 )
 
@@ -20,8 +20,9 @@ if ($Preset -eq "menu") {
     Write-Host "  [5] AtomicChat Uncensored AD-IQ3_S    (19.6 GB + 11.5 GB PLE) -> Near-Q4 quality + VRAM MoE cache"
     Write-Host "  [6] Mythologia 5.2 Qwen4 MoE LoRA Q8_0 (1.75 GB, 16GB best)   -> Zero WDDM spill on RX 9060 XT (66-103 tok/s)"
     Write-Host "  [7] Mythologia 5.2 Qwen4 MoE LoRA F16  (2.45 GB, lossless)    -> Full F16 precision (best on Linux / Q4_K_M)"
+    Write-Host "  [8] Qwen4-35B-A3B Vision Projector     (858 MB, mmproj F16)   -> Enables image/screenshot vision (0 MB VRAM on CPU)"
     Write-Host ""
-    $choice = Read-Host "Choose 0-7"
+    $choice = Read-Host "Choose 0-8"
     switch ($choice) {
         "0" { $Preset = "dflash" }
         "1" { $Preset = "atomic-iq2xs" }
@@ -31,6 +32,7 @@ if ($Preset -eq "menu") {
         "5" { $Preset = "atomic-iq3s" }
         "6" { $Preset = "mythologia52-lora-q8" }
         "7" { $Preset = "mythologia52-lora" }
+        "8" { $Preset = "mmproj" }
         default { Write-Host "Cancelled."; exit 0 }
     }
 }
@@ -103,6 +105,14 @@ $Jobs = switch ($Preset) {
             Dir = $ModelRoot
             Files = @(
                 @{ Url = "https://huggingface.co/Lord-H4D3ZS/qwen4-neon-mythologia5.2-lora/resolve/main/qwen4-neon-mythologia5.2-lora-q8_0.gguf"; Name = "qwen4-neon-mythologia5.2-lora-q8_0.gguf" }
+            )
+        }
+    }
+    "mmproj" {
+        @{
+            Dir = $ModelRoot
+            Files = @(
+                @{ Url = "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-F16.gguf"; Name = "mmproj-Qwen4-35B-A3B-F16.gguf" }
             )
         }
     }

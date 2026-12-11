@@ -62,6 +62,10 @@ Double-click **`pyre.bat`** or run in PowerShell:
 .\pyre-claude.bat
 # Or with Max-Quality 4-bit base + F16 LoRA:
 .\pyre-claude.ps1 -MaxQuality
+
+# Vision (image/screenshot input via mmproj-Qwen4-35B-A3B-F16.gguf — auto-loads on CPU RAM, 0 MB VRAM cost!)
+.\download_models.ps1 -Preset mmproj
+.\pyre.ps1 -Vision             # Auto-downloads mmproj if missing; pass -VisionGpu for GPU offload or -NoVision to disable
 ```
 
 ### Converting Unsloth Qwen4-35B-A3B MoE LoRAs to GGUF (`tools/convert_qwen4_moe_lora.py`)
