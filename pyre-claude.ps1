@@ -8,6 +8,8 @@
 
 param(
     [int]$Port = 8080,
+    [string]$ApiKey = "",
+    [switch]$Lan,
     [switch]$MaxQuality,
     [switch]$Vision,
     [switch]$NoVision,
@@ -62,6 +64,7 @@ if (!(Test-PyreHealth)) {
     Write-Host "Starting PyreEngine ($preset) on $BaseUrl in a background window..." -ForegroundColor Cyan
     $pyreScript = Join-Path $Root "pyre.ps1"
     $pyreArgs = @("-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$pyreScript`"", "-Preset", $preset, "-Port", "$Port")
+    if ($Lan) { $pyreArgs += "-Lan" }
     if ($Vision) { $pyreArgs += "-Vision" }
     if ($NoVision) { $pyreArgs += "-NoVision" }
     Start-Process powershell -ArgumentList $pyreArgs
@@ -80,9 +83,25 @@ if (!(Test-PyreHealth)) {
     Write-Host "PyreEngine ready on $BaseUrl!" -ForegroundColor Green
 }
 
+# Resolve auth token: explicit -ApiKey > PYRE_API_KEY > ~/.config/pyre/api.key (when server uses --api-key*) > "pyre"
+$resolvedToken = $ApiKey
+if ([string]::IsNullOrWhiteSpace($resolvedToken) -and ![string]::IsNullOrWhiteSpace($env:PYRE_API_KEY)) {
+    $resolvedToken = $env:PYRE_API_KEY.Trim()
+}
+if ([string]::IsNullOrWhiteSpace($resolvedToken)) {
+    $keyFile = Join-Path $env:USERPROFILE ".config\pyre\api.key"
+    $running = Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match "--port\s+$Port\b" }
+    $serverUsesKey = $Lan -or ($running -and ($running | Where-Object { $_.CommandLine -match "--api-key" }))
+    if ($serverUsesKey -and (Test-Path $keyFile)) {
+        $resolvedToken = (Get-Content $keyFile -Raw -ErrorAction SilentlyContinue).Trim()
+    }
+}
+if ([string]::IsNullOrWhiteSpace($resolvedToken)) { $resolvedToken = "pyre" }
+
 # Process-scoped env vars for Claude Code CLI -> local llama-server Anthropic /v1/messages endpoint
 $env:ANTHROPIC_BASE_URL = $BaseUrl
-$env:ANTHROPIC_AUTH_TOKEN = "pyre"
+$env:ANTHROPIC_AUTH_TOKEN = $resolvedToken
 $env:ANTHROPIC_API_KEY = ""
 $env:ANTHROPIC_MODEL = $ModelAlias
 $env:ANTHROPIC_DEFAULT_OPUS_MODEL = $ModelAlias

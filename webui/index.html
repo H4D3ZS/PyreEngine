@@ -209,6 +209,10 @@
       <label>System Prompt</label>
       <input id="sysPrompt" type="text" value="You are PyreEngine, a fast, precise local coding and reasoning assistant." />
     </div>
+    <div class="field" style="min-width:220px;">
+      <label>API Key (if enabled)</label>
+      <input id="apiKeyInput" type="password" placeholder="pyre-..." autocomplete="off" />
+    </div>
   </div>
 
   <main id="chat">
@@ -246,6 +250,16 @@ const imgBtn = document.getElementById('imgBtn');
 const imgInput = document.getElementById('imgInput');
 const imgStrip = document.getElementById('imgStrip');
 const composerBox = document.getElementById('composerBox');
+const apiKeyInput = document.getElementById('apiKeyInput');
+apiKeyInput.value = localStorage.getItem('pyre_api_key') || '';
+apiKeyInput.addEventListener('input', () => {
+  localStorage.setItem('pyre_api_key', apiKeyInput.value.trim());
+  checkHealth();
+});
+function authHeaders(extra = {}) {
+  const k = apiKeyInput.value.trim();
+  return k ? Object.assign({ 'Authorization': 'Bearer ' + k }, extra) : extra;
+}
 document.getElementById('toggleSettings').onclick = () => settingsPanel.classList.toggle('open');
 
 let pendingImages = [];
@@ -297,7 +311,13 @@ let abortCtrl = null;
 
 async function checkHealth() {
   try {
-    const r = await fetch('/v1/models');
+    const r = await fetch('/v1/models', { headers: authHeaders() });
+    if (r.status === 401 || r.status === 403) {
+      dotEl.className = 'dot';
+      statusText.textContent = 'API Key Required (Settings)';
+      settingsPanel.classList.add('open');
+      return;
+    }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     if (data.data && data.data.length) modelId = data.data[0].id;
@@ -446,7 +466,7 @@ async function sendMessage() {
   try {
     const resp = await fetch('/v1/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
       signal: abortCtrl.signal
     });

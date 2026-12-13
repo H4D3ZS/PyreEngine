@@ -1,4 +1,4 @@
-﻿# PyreEngine — High-Speed AMD RDNA 4 (ROCm) Runner & Auto-Tuner for Qwen4-35B-A3B + Mythologia 5.2
+# PyreEngine — High-Speed AMD RDNA 4 (ROCm) Runner & Auto-Tuner for Qwen4-35B-A3B + Mythologia 5.2
 # Benchmarked live on AMD RX 9060 XT 16 GB:
 #   - Mythologia 5.2 Claude Code Preset (64K ctx, Q8_0 LoRA, Q4_0 KV, DFlash Q8_0): 66.0 tok/s fresh cyber | 101.0 tok/s edit (8.4s load)
 #   - Mythologia 5.2 Turbo Preset (32K ctx, Q8_0 LoRA, Q8_0 KV, DFlash Q8_0)      : 61.7 tok/s fresh cyber | 103.2 tok/s edit (362 PP)
@@ -14,10 +14,14 @@ param(
     [string]$DraftModel = "",
     [string]$Lora = "",            # Auto-detects mythologia5.2 LoRA if present; pass -NoLora to disable
     [string]$Mmproj = "",          # Auto-detects local mmproj-Qwen4-35B-A3B-*.gguf if present; pass -NoVision to disable
+    [string]$BindHost = "127.0.0.1", # Bind address (use -Lan or 0.0.0.0 for LAN + Tailscale access)
     [int]$Port = 8080,
+    [string]$ApiKey = "",          # Optional API token (auto-generated into ~\.config\pyre\api.key when -Lan is used)
     [int]$Ctx = 0,                 # 0 = Auto (65536 for -Preset claude, 32768 for turbo/auto/max-quality)
     [int]$VramReserveMiB = 0,      # 0 = Auto-detect Windows WDDM VRAM used by desktop/browser/games + 768 MiB cushion (min 1280)
     [int]$Ubatch = 0,              # 0 = Auto (1024 for Full-VRAM mode, 512 for Spilled MoE-Cache mode)
+    [switch]$Lan,                  # Bind 0.0.0.0 + enforce API key auth (for LAN, Tailscale, Mac, CTF tools)
+    [switch]$NoApiKey,             # Explicitly disable API key auth (not recommended with -Lan)
     [switch]$QualityKV,            # Force q8_0 KV cache
     [switch]$UseMTP,               # Use embedded Qwen4 MTP head (n=2) instead of DFlash2
     [switch]$NoDFlash,             # Disable speculative decoding completely
@@ -33,12 +37,42 @@ $WebUiDir  = Join-Path $Root "webui"
 $ChatTpl   = Join-Path $Root "templates\qwen4-claude-safe.jinja"
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 
-# Apply preset defaults
+# Apply preset & network defaults
+if ($Lan) {
+    $BindHost = "0.0.0.0"
+}
 if ($Ctx -le 0) {
     $Ctx = if ($Preset -eq "claude") { 65536 } else { 32768 }
 }
 if ($Preset -eq "max-quality") {
     $QualityKV = $true
+}
+
+# API key setup: auto-generate/load ~/.config/pyre/api.key whenever exposing beyond localhost (or when -ApiKey / PYRE_API_KEY is set)
+$isNetworkExposed = ($BindHost -ne "127.0.0.1" -and $BindHost -ne "localhost")
+$keyDir  = Join-Path $env:USERPROFILE ".config\pyre"
+$keyFile = Join-Path $keyDir "api.key"
+$useApiKeyFile = $false
+if (!$NoApiKey) {
+    if ([string]::IsNullOrWhiteSpace($ApiKey) -and ![string]::IsNullOrWhiteSpace($env:PYRE_API_KEY)) {
+        $ApiKey = $env:PYRE_API_KEY.Trim()
+    }
+    if (![string]::IsNullOrWhiteSpace($ApiKey)) {
+        New-Item -ItemType Directory -Force -Path $keyDir | Out-Null
+        [System.IO.File]::WriteAllText($keyFile, ($ApiKey.Trim() + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+        $useApiKeyFile = $true
+    } elseif ($isNetworkExposed) {
+        New-Item -ItemType Directory -Force -Path $keyDir | Out-Null
+        if (!(Test-Path $keyFile) -or [string]::IsNullOrWhiteSpace((Get-Content $keyFile -Raw -ErrorAction SilentlyContinue))) {
+            $bytes = New-Object byte[] 24
+            [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+            $hex = -join ($bytes | ForEach-Object { $_.ToString("x2") })
+            $genKey = "pyre-$hex"
+            [System.IO.File]::WriteAllText($keyFile, ($genKey + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+            & icacls $keyFile /inheritance:r /grant:r "${env:USERNAME}:(R,W)" 2>&1 | Out-Null
+        }
+        $useApiKeyFile = $true
+    }
 }
 
 # 1. Locate ROCm llama-server.exe (Unsloth Studio prebuilt or PATH)
@@ -212,7 +246,7 @@ if ($QualityKV) {
 $argsList = @(
     "-m", $Model,
     "--alias", $modelAlias,
-    "--host", "127.0.0.1",
+    "--host", $BindHost,
     "--port", "$Port",
     "--parallel", "1",
     "-c", "$Ctx",
@@ -228,6 +262,10 @@ $argsList = @(
     "--ubatch-size", "$Ubatch",
     "--jinja"
 )
+
+if ($useApiKeyFile) {
+    $argsList += @("--api-key-file", $keyFile)
+}
 
 if (Test-Path (Join-Path $WebUiDir "index.html")) {
     $argsList += @("--path", $WebUiDir)
@@ -299,7 +337,25 @@ Write-Host "  Config  : KV=$kvType | Ctx=$Ctx | uBatch=$Ubatch | WDDM Margin=${V
 if ($otherVramMiB -gt 1400) {
     Write-Host "  Notice  : Other apps using $([math]::Round($otherVramMiB)) MiB VRAM (top: $topConsumer) -> auto-adjusted WDDM margin." -ForegroundColor Yellow
 }
-Write-Host "  OpenAI  : http://127.0.0.1:$Port/v1   (Web UI: http://127.0.0.1:$Port)" -ForegroundColor Green
+if ($useApiKeyFile) {
+    Write-Host "  Auth    : API key ENABLED (loaded from $keyFile)" -ForegroundColor Magenta
+} elseif ($isNetworkExposed) {
+    Write-Host "  Auth    : WARNING - API key disabled on network bind ($BindHost)!" -ForegroundColor Red
+}
+Write-Host "  Local   : http://127.0.0.1:$Port/v1   (Web UI: http://127.0.0.1:$Port)" -ForegroundColor Green
+if ($isNetworkExposed) {
+    $netIps = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.InterfaceAlias -notmatch 'Loopback|vEthernet' -and $_.IPAddress -notmatch '^169\.254\.' }
+    foreach ($nip in $netIps) {
+        Write-Host ("  Network : http://{0}:{1}/v1   ({2})" -f $nip.IPAddress, $Port, $nip.InterfaceAlias) -ForegroundColor Cyan
+    }
+    $fwRule = Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -match "PyreEngine|llama-server|$Port" } | Select-Object -First 1
+    if (!$fwRule) {
+        Write-Host "  Firewall: No inbound TCP $Port rule detected -> run once in Admin PowerShell:" -ForegroundColor Yellow
+        Write-Host "            New-NetFirewallRule -DisplayName 'PyreEngine TCP $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow" -ForegroundColor Yellow
+    }
+}
 Write-Host "  Claude  : http://127.0.0.1:$Port      (Anthropic /v1/messages -> run .\pyre-claude.bat)" -ForegroundColor Green
 Write-Host ""
 

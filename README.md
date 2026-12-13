@@ -66,6 +66,9 @@ Double-click **`pyre.bat`** or run in PowerShell:
 # Vision (image/screenshot input via mmproj-Qwen4-35B-A3B-F16.gguf — auto-loads on CPU RAM, 0 MB VRAM cost!)
 .\download_models.ps1 -Preset mmproj
 .\pyre.ps1 -Vision             # Auto-downloads mmproj if missing; pass -VisionGpu for GPU offload or -NoVision to disable
+
+# LAN + Tailscale network server with API key auth (binds 0.0.0.0:8080, auto-creates ~\.config\pyre\api.key)
+.\pyre-lan.bat                 # Or: .\pyre.ps1 -Preset claude -Lan -Port 8080
 ```
 
 ### Converting Unsloth Qwen4-35B-A3B MoE LoRAs to GGUF (`tools/convert_qwen4_moe_lora.py`)
